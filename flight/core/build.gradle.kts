@@ -15,7 +15,7 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // The codec tests read the shared fixtures, so a change there must run them again.
-    inputs.dir(rootProject.file("protocol"))
+    inputs.dir(file("../../protocol"))
 }
 
 // The flight core also runs on a desktop, so it must never use Android.
