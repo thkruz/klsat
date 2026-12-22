@@ -53,6 +53,18 @@ data class CraftProfile(
                 return Vec3(num(l[0], name), num(l[1], name), num(l[2], name))
             }
             fun positive(v: Any?, name: String) = num(v, name).also { require(it > 0) { "$name must be above zero" } }
+            fun thermal(t: Map<*, *>): ThermalSpec {
+                val area = obj(t["faceAreaM2"], "faceAreaM2"); val heat = obj(t["faceJPerK"], "faceJPerK"); val faces = listOf("+X", "-X", "+Y", "-Y", "+Z", "-Z")
+                fun share(v: Any?, name: String) = positive(v, name).also { require(it <= 1) { "$name must be at most 1" } }
+                val on = num(t["heaterOnC"], "heaterOnC"); val off = num(t["heaterOffC"], "heaterOffC"); require(on < off) { "heaterOnC must be under heaterOffC" }
+                return ThermalSpec(
+                    faces.map { positive(area[it], "faceAreaM2 $it") }, faces.map { positive(heat[it], "faceJPerK $it") },
+                    positive(t["insideJPerK"], "insideJPerK"), positive(t["batteryJPerK"], "batteryJPerK"),
+                    share(t["absorptivity"], "absorptivity"), share(t["emissivity"], "emissivity"),
+                    positive(t["faceToInsideWPerK"], "faceToInsideWPerK"), positive(t["insideToBatteryWPerK"], "insideToBatteryWPerK"),
+                    positive(t["heaterW"], "heaterW"), on, off, num(t["initialC"], "initialC").also { require(it > -273.15) { "initialC is below absolute zero" } },
+                )
+            }
             fun vehicle(o: Map<*, *>): VehicleSpec {
                 val body = obj(o["body"], "body"); val wheels = obj(o["wheels"], "wheels"); val power = obj(o["power"], "power")
                 val areas = obj(power["panelAreaM2"], "panelAreaM2")
@@ -70,6 +82,7 @@ data class CraftProfile(
                     notNegative(power["initialSocPct"], "initialSocPct").also { require(it <= 100) { "initialSocPct must be at most 100" } },
                     fraction(power["chargeEfficiency"], "chargeEfficiency"),
                     notNegative(power["loadSafeW"], "loadSafeW"), notNegative(power["loadNominalW"], "loadNominalW"),
+                    thermal(obj(o["thermal"], "thermal")),
                 )
             }
             fun control(c: Map<*, *>): ControlSpec {

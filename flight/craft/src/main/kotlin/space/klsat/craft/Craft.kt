@@ -94,7 +94,7 @@ class Craft(
         return SensorsSample(
             vehicle.sunSensorLux.toFloat(), 0f, null,
             vec(Vec3.ZERO, 0.02, 2),         // free fall: noise only
-            vec(vehicle.rate, 0.0002, 8), vec(vehicle.fieldBodyUt, 0.1, 5), clock.monoMs(),
+            vec(if (vehicle.has(Fault.GYRO_DRIFT)) vehicle.rate + Vec3(Fault.GYRO_DRIFT_RAD_S, 0.0, 0.0) else vehicle.rate, 0.0002, 8), vec(vehicle.fieldBodyUt, 0.1, 5), clock.monoMs(),
         )
     }
 

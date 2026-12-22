@@ -1778,5 +1778,77 @@
     "sunAngleDeg": null
    }
   }
+ },
+ {
+  "name": "craft-thermal",
+  "hex": "080bc062005c000001a28b998d900044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa000000202013f40000042220000c0c800004200000040600000413000004140000041a6000001",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 98,
+   "utcMs": 1797638426000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 2,
+    "modeReason": 1,
+    "sunAngleDeg": 0.75
+   },
+   "thermal": {
+    "tempC": [
+     40.5,
+     -6.25,
+     32,
+     3.5,
+     11,
+     12,
+     20.75
+    ],
+    "heaterOn": true
+   }
+  }
+ },
+ {
+  "name": "cmd-set-fault-on",
+  "hex": "1805c00a000e000001a28b9928000000000b090201",
+  "decoded": {
+   "kind": "command",
+   "seq": 10,
+   "utcMs": 1797638400000,
+   "commandId": 11,
+   "opcode": 9,
+   "fault": 2,
+   "active": true
+  }
+ },
+ {
+  "name": "cmd-set-fault-off",
+  "hex": "1805c00b000e000001a28b9928000000000c090200",
+  "decoded": {
+   "kind": "command",
+   "seq": 11,
+   "utcMs": 1797638400000,
+   "commandId": 12,
+   "opcode": 9,
+   "fault": 2,
+   "active": false
+  }
  }
 ]

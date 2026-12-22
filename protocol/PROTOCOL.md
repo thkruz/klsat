@@ -210,11 +210,32 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 | 6 | SET_OVERRIDE | `u8 channel`, `f32 value`, `u16 durationS` | instructor channel only; 1 to 600 s |
 | 7 | CLEAR_OVERRIDE | `u8 channel` | instructor channel only |
 | 8 | SET_GPS | `u8 receiver` (0 or 1), `u8 realCoordinates` (0 or 1) | instructor channel only; both values persist across restart; defaults receiver 1, real coordinates 0 |
+| 9 | SET_FAULT | `u8 fault`, `u8 active` (0 or 1) | instructor channel only; only a craft that models its hardware, others reject it as unknown; see Simulated failures |
 
 A commandId already seen (kept across restarts, last 256) is answered with its stored final
 verification and has no second effect. In MISSION link mode, operator commands (1 to 5) are
 rejected without contact; the ground refuses to send them and the flight refuses to act on them.
-Instructor commands (6, 7, 8) ignore contact.
+Instructor commands (6, 7, 8, 9) ignore contact.
+
+### Simulated failures
+
+SET_FAULT breaks or repairs one part of the modeled hardware. The craft carries out the command and says nothing more about
+it: no packet names a fault, and the operator has to find it from its effects. Several can be active together. They stay
+until they are switched off or the flight program restarts. Added without a version change.
+
+| Fault | Name | Effect |
+|---|---|---|
+| 1 | WHEEL_X | reaction wheel x: the motor gives no torque and the wheel keeps its speed |
+| 2 | WHEEL_Y | reaction wheel y, the same |
+| 3 | WHEEL_Z | reaction wheel z, the same |
+| 4 | TORQUERS | all magnetorquers give nothing |
+| 5 | PANEL_PX | solar panel +X gives no power |
+| 6 | PANEL_PY | solar panel +Y gives no power |
+| 7 | HEATER_STUCK_OFF | the battery heater never switches on |
+| 8 | HEATER_STUCK_ON | the battery heater never switches off |
+| 9 | GYRO_DRIFT | the gyro reads 0.2 deg/s too much about body x |
+| 10 | BATTERY_HALF | half of the battery cells are lost, with their charge |
+| 11 | POWER_LEAK | something draws 2.5 W more than it should |
 
 ### Low battery
 
@@ -327,7 +348,7 @@ packet summaries or subsystem rows.
 
 Actuators and solar panels of a craft that models them. Added without a version change: an older decoder rejects APID 11
 as unknown. Sent at 1 Hz while the link is live, not recorded during loss of signal. Application data after the secondary
-header, 49 bytes, or 55 with the control block:
+header, 49 bytes, 55 with the control block, or 84 with the thermal block too:
 
 | Offset | Type | Field |
 |---|---|---|
@@ -338,9 +359,13 @@ header, 49 bytes, or 55 with the control block:
 | 49 | u8 | attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight |
 | 50 | u8 | why the operating mode last changed: 0 start of the flight program, 1 command, 2 low battery |
 | 51 | f32 | angle between the pointing axis and the Sun, deg, as the craft's own sensors give it; NaN while not known |
+| 55 | 6 x f32 | temperature of the faces +X, -X, +Y, -Y, +Z, -Z, degC |
+| 79 | f32 | temperature inside, degC |
+| 83 | u8 | battery heater: 0 off, 1 on |
 
 The control block (offsets 49 to 54) was added without a version change: an older decoder ignores the bytes after 48,
-and a packet without the block says nothing about control.
+and a packet without the block says nothing about control. The thermal block (offsets 55 to 83) follows the same rule and
+comes only after a control block. The battery temperature is BATT_T in housekeeping. A battery below 0 degC takes no charge.
 
 EPS_GEN in housekeeping is the sum of the panels. When the battery is full the panels could give more than the craft
 takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-short-craft`.

@@ -489,7 +489,7 @@ class FlightCore(
 
     private fun simValue(i: Int): Float {
         if (vehicle != null) return when (i) {
-            0 -> vehicle.socPct; 1 -> vehicle.volts; 2 -> vehicle.amps; 3 -> 25.0; 4 -> vehicle.generationW; 5 -> vehicle.loadW; else -> vehicle.sunSensorLux
+            0 -> vehicle.socPct; 1 -> vehicle.volts; 2 -> vehicle.amps; 3 -> vehicle.batteryC; 4 -> vehicle.generationW; 5 -> vehicle.loadW; else -> vehicle.sunSensorLux
         }.toFloat()
         val soc = modeledSocPct
         val volts = 3.4 + 0.8 * soc / 100.0
@@ -570,7 +570,8 @@ class FlightCore(
     private fun emitCraftStatus(lagMs: Long) {
         val v = vehicle?.status() ?: return
         if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2,
-            Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg)))
+            Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg),
+            v.tempC?.let { Packet.CraftStatus.Thermal(it, v.heaterOn) }))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {
@@ -611,7 +612,7 @@ class FlightCore(
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
         val op = c.opcode
-        if (op !in 1..8) return reject(id, Reason.UNKNOWN_OPCODE)
+        if (op !in 1..8 && !(op == Opcode.SET_FAULT && vehicle != null)) return reject(id, Reason.UNKNOWN_OPCODE)
         if (op <= 5) {
             if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
             if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
@@ -683,6 +684,11 @@ class FlightCore(
                 verify(id, Stage.ACCEPTED, 0)
                 ovValue[ch] = v; ovUntil[ch] = clock.monoMs() + dur * 1000L
                 verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.SET_FAULT -> {
+                // args: u8 fault, u8 active. Only a craft with a vehicle model knows this command.
+                if (c.args.size != 2 || c.args[1].toInt() !in 0..1 || !vehicle!!.setFault(c.args[0].toInt() and 0xFF, c.args[1].toInt() == 1)) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
             }
             Opcode.CLEAR_OVERRIDE -> {
                 if (c.args.size != 1 || (c.args[0].toInt() and 0xFF) >= CHANNEL_COUNT) return reject(id, Reason.BAD_ARGUMENTS)

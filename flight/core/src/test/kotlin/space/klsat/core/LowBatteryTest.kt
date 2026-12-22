@@ -37,6 +37,6 @@ class LowBatteryTest {
 
     @Test fun controlBlockSurvivesTheCodecAndIsOptional() {
         val p = Packet.CraftStatus(5, false, List(3) { 1f }, List(3) { 0f }, List(6) { 2f }, 2, Packet.CraftStatus.Control(2, 1, 0.5f))
-        for (q in listOf(p, p.copy(control = null))) assertEquals(q, PacketCodec.decode(PacketCodec.encode(q, 1)).packet)
+        for (q in listOf(p, p.copy(control = null), p.copy(thermal = Packet.CraftStatus.Thermal(List(7) { it - 3.5f }, true)))) assertEquals(q, PacketCodec.decode(PacketCodec.encode(q, 1)).packet)
     }
 }

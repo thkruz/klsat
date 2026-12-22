@@ -167,6 +167,8 @@ class VehicleStatus(
     val controlMode: Int = 0,
     /** Angle between the pointing axis and the Sun as the craft knows it; NaN when it does not. */
     val sunAngleDeg: Float = Float.NaN,
+    /** Faces +X, -X, +Y, -Y, +Z, -Z and the inside, degC; null for a craft without a thermal model. */
+    val tempC: List<Float>? = null, val heaterOn: Boolean = false,
 )
 
 /** Attitude dynamics and power of a simulated spacecraft. It replaces the flight core's simple power model and needs an [EnvironmentProvider]. */
@@ -182,5 +184,8 @@ interface VehicleModel {
     val generationW: Double
     val loadW: Double
     val sunSensorLux: Double
+    val batteryC: Double get() = 25.0
+    /** Switch a simulated failure on or off; false for an id this craft does not know. */
+    fun setFault(id: Int, active: Boolean): Boolean = false
     fun status(): VehicleStatus
 }

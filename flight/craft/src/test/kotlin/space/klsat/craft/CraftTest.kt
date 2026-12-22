@@ -67,6 +67,17 @@ class CraftTest {
         assertEquals(2, config.sensorsSource, "an older ground must not take the packet for measured")
     }
 
+    @Test fun theFaultCommandActsOnTheHardwareAndIsNotReported() {
+        val r = Rig(); r.core.onText(schedule(600, 600_000)); r.run(3000)
+        var id = 50L
+        fun send(op: Int, vararg a: Byte): Pair<Int, Int> { r.core.onBinary(PacketCodec.encode(Packet.Command(r.clock.utcMs(), ++id, op, a), 0)); return r.last<Packet.Verification>().let { it.stage to it.reason } }
+        assertEquals(Stage.COMPLETED to Reason.NONE, send(Opcode.SET_FAULT, 8, 1)); r.run(3000)
+        val s = r.last<Packet.CraftStatus>(); assertTrue(s.thermal!!.heaterOn); assertTrue(s.thermal!!.tempC.all { it in -60f..80f })
+        assertEquals(r.craft.vehicle.batteryC.toFloat(), r.last<Packet.Housekeeping>().channels[3].simulated!!, 1f)
+        assertEquals(Stage.COMPLETED to Reason.NONE, send(Opcode.SET_FAULT, 8, 0)); assertFalse(r.craft.vehicle.has(Fault.HEATER_STUCK_ON))
+        for (bad in listOf(byteArrayOf(0, 1), byteArrayOf(12, 1), byteArrayOf(1, 2), byteArrayOf(1))) assertEquals(Stage.REJECTED to Reason.BAD_ARGUMENTS, send(Opcode.SET_FAULT, *bad))
+    }
+
     @Test fun badProfilesAreRefused() {
         assertNull(CraftProfile.bundled("nope")); assertNull(CraftProfile.bundled("../klsat-2"))
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse("""{"schema":"klsat.craft/1"}""") }

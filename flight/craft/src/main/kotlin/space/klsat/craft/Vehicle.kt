@@ -19,10 +19,12 @@ data class VehicleSpec(
     val panelEfficiency: Double,
     val capacityWh: Double, val initialSocPct: Double, val chargeEfficiency: Double,
     val loadSafeW: Double, val loadNominalW: Double,
+    val thermal: ThermalSpec,
 )
 
 /**
- * Attitude dynamics and power, integrated together because the attitude decides what the panels give.
+ * Attitude dynamics, power and temperatures, integrated together because the attitude decides what the panels give and
+ * which faces are warm.
  *
  * It moves in fixed steps from [reset], so the result does not depend on how often it is asked. Disturbances are the
  * gravity gradient and the residual magnetic dipole; there is no drag or solar pressure. With [phoneAttitude] the phone's
@@ -38,6 +40,8 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         /** Sunlight at one astronomical unit, W/m^2. */
         const val SOLAR_W_M2 = 1361.0
         private const val BATTERY_OHM = 0.05
+        /** The battery takes no charge below this temperature; charging a frozen lithium cell ruins it. */
+        const val CHARGE_ABOVE_C = 0.0
 
         /** Gravity gradient torque in N m, for the position [rBody] in km from the Earth's center, in body axes. */
         fun gravityGradient(rBody: Vec3, inertia: Vec3): Vec3 {
@@ -65,6 +69,18 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     /** The onboard control, called once a second of mission time; null leaves the actuators to the caller. */
     var control: AttitudeControl? = null
 
+    val thermal = Thermal(spec.thermal)
+    private val faults = java.util.EnumSet.noneOf(Fault::class.java)
+    fun has(f: Fault) = f in faults
+    /** Faults belong to the hardware, so they stay through [reset]. */
+    override fun setFault(id: Int, active: Boolean): Boolean {
+        val f = Fault.of(id) ?: return false
+        if (f == Fault.BATTERY_HALF && active != has(f)) socWh *= if (active) 0.5 else 2.0
+        if (active) faults.add(f) else faults.remove(f)
+        return true
+    }
+    private val capacityWh get() = if (has(Fault.BATTERY_HALF)) spec.capacityWh / 2 else spec.capacityWh
+
     private var started = false
     /** Mission time of the state. */
     var utcMs = 0L; private set
@@ -78,6 +94,9 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     private var socWh = 0.0
     private var batteryW = 0.0
     private var panels = List(6) { 0.0 }
+    /** Panel power before faults. */
+    private var light = List(6) { 0.0 }
+    private var baseLoadW = 0.0
     private var phoneMono = 0L
 
     private var position = Vec3.ZERO
@@ -90,17 +109,17 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         started = true; this.utcMs = utcMs; steps = 0
         attitude = Quat.IDENTITY; rate = profile.tumbleAxis * (profile.tumbleDegS * PI / 180); wheelMomentum = Vec3.ZERO
         wheelTorqueNm = Vec3.ZERO; dipoleAm2 = Vec3.ZERO
-        socWh = spec.initialSocPct / 100 * spec.capacityWh; loadW = spec.loadSafeW; phoneMono = 0
+        socWh = spec.initialSocPct / 100 * capacityWh; baseLoadW = spec.loadSafeW; phoneMono = 0; thermal.reset()
         followPhone(); refreshSurroundings(); updatePower(0.0); control?.reset()
     }
 
     override fun advanceTo(utcMs: Long, mode: Int) {
         if (!started) reset(utcMs)
-        loadW = if (mode == 1) spec.loadNominalW else spec.loadSafeW
+        baseLoadW = if (mode == 1) spec.loadNominalW else spec.loadSafeW
         followPhone()
         while (this.utcMs + STEP_MS <= utcMs) {
             val dt = STEP_MS / 1000.0
-            if (steps % ENV_STEPS == 0L) { refreshSurroundings(); updatePower(0.0); control?.step(this, ENV_STEPS * dt) }
+            if (steps % ENV_STEPS == 0L) { refreshSurroundings(); updatePower(0.0); updateHeat(ENV_STEPS * dt); control?.step(this, ENV_STEPS * dt) }
             if (phoneAttitude == null) turn(dt)
             updatePower(dt)
             steps++; this.utcMs += STEP_MS
@@ -134,8 +153,12 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         val i = spec.inertiaKgM2
         // A wheel at its speed limit takes no more torque in that direction.
         fun motor(torque: Double, h: Double) = if (abs(h) >= maxWheelMomentum && torque * h > 0) 0.0 else torque
-        val hDot = Vec3(motor(wheelTorqueNm.x, wheelMomentum.x), motor(wheelTorqueNm.y, wheelMomentum.y), motor(wheelTorqueNm.z, wheelMomentum.z))
-        val dipole = dipoleAm2 + spec.residualDipoleAm2
+        val hDot = Vec3(
+            if (has(Fault.WHEEL_X)) 0.0 else motor(wheelTorqueNm.x, wheelMomentum.x),
+            if (has(Fault.WHEEL_Y)) 0.0 else motor(wheelTorqueNm.y, wheelMomentum.y),
+            if (has(Fault.WHEEL_Z)) 0.0 else motor(wheelTorqueNm.z, wheelMomentum.z),
+        )
+        val dipole = coilDipole + spec.residualDipoleAm2
         fun rates(s: State): State {
             val toBody = s.q.conjugate()
             val torque = gravityGradient(toBody.rotate(position), i) + (dipole cross toBody.rotate(fieldT)) - hDot -
@@ -151,33 +174,52 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         wheelMomentum = (s.h + hDot * dt).clamp(maxWheelMomentum)
     }
 
+    /** What the torquers really give. */
+    private val coilDipole get() = if (has(Fault.TORQUERS)) Vec3.ZERO else dipoleAm2
+
+    private fun updateHeat(dt: Double) {
+        val toBody = attitude.conjugate(); val up = position.unit(); val distance = position.norm / Orbit.RE
+        val s = ThermalSurroundings(toBody.rotate(toSun), sunlightWm2, toBody.rotate(up * -1.0), distance,
+            Thermal.ALBEDO * SOLAR_W_M2 * (up dot toSun).coerceAtLeast(0.0))
+        // Power that nobody takes stays in the panels as heat.
+        val used = if (generationW > 0) ((loadW + batteryW) / generationW).coerceIn(0.0, 1.0) else 0.0
+        val lost = if (batteryW > 0) batteryW * (1 - spec.chargeEfficiency) else amps * amps * BATTERY_OHM
+        thermal.step(dt, s, panels.map { it * used }, loadW - heaterW, lost)
+        thermal.switchHeater(if (has(Fault.HEATER_STUCK_OFF)) false else if (has(Fault.HEATER_STUCK_ON)) true else null)
+    }
+    private val heaterW get() = if (thermal.heaterOn) spec.thermal.heaterW else 0.0
+
     private fun updatePower(dt: Double) {
-        panels = panelPower(attitude.conjugate().rotate(toSun), sunlightWm2, spec.panelAreaM2, spec.panelEfficiency)
+        loadW = baseLoadW + heaterW + if (has(Fault.POWER_LEAK)) Fault.POWER_LEAK_W else 0.0
+        light = panelPower(attitude.conjugate().rotate(toSun), sunlightWm2, spec.panelAreaM2, spec.panelEfficiency)
+        panels = light.mapIndexed { i, w -> if (i == 0 && has(Fault.PANEL_PX) || i == 2 && has(Fault.PANEL_PY)) 0.0 else w }
         generationW = panels.sum()
         val net = generationW - loadW
-        // A full battery takes no charge: the panels then give only what the loads use.
-        batteryW = if (net > 0 && socWh >= spec.capacityWh || net < 0 && socWh <= 0.0) 0.0 else net
-        socWh = (socWh + batteryW * (if (batteryW > 0) spec.chargeEfficiency else 1.0) * dt / 3600).coerceIn(0.0, spec.capacityWh)
+        // A full or frozen battery takes no charge: the panels then give only what the loads use.
+        batteryW = if (net > 0 && (socWh >= capacityWh || thermal.batteryC < CHARGE_ABOVE_C) || net < 0 && socWh <= 0.0) 0.0 else net
+        socWh = (socWh + batteryW * (if (batteryW > 0) spec.chargeEfficiency else 1.0) * dt / 3600).coerceIn(0.0, capacityWh)
     }
 
     override var generationW = 0.0; private set
     override var loadW = 0.0; private set
-    override val socPct get() = socWh / spec.capacityWh * 100
+    override val socPct get() = socWh / capacityWh * 100
+    override val batteryC get() = thermal.batteryC
     private val openCircuitV get() = 3.4 + 0.8 * socPct / 100
     override val amps get() = batteryW / openCircuitV
     override val volts get() = openCircuitV + amps * BATTERY_OHM
     /** The sensor looks along +Z. */
     override val sunSensorLux get() = SunModel.SUNLIT_LX * sunFraction * attitude.conjugate().rotate(toSun).z.coerceAtLeast(0.0)
 
-    /** Panel power relative to a face square to full sunlight: +X, -X, +Y, -Y, +Z, -Z. Zero for a face without cells. */
-    val panelLight get() = panels.mapIndexed { i, w -> if (spec.panelAreaM2[i] > 0) w / (spec.panelAreaM2[i] * spec.panelEfficiency * SOLAR_W_M2) else 0.0 }
+    /** Light sensors beside the cells, relative to a face square to full sunlight: +X, -X, +Y, -Y, +Z, -Z. Zero for a face without cells. */
+    val panelLight get() = light.mapIndexed { i, w -> if (spec.panelAreaM2[i] > 0) w / (spec.panelAreaM2[i] * spec.panelEfficiency * SOLAR_W_M2) else 0.0 }
 
     /** Magnetic field in body axes, microtesla. */
     val fieldBodyUt get() = attitude.conjugate().rotate(fieldT) * 1e6
 
     override fun status() = VehicleStatus(
-        wheelRpm = (wheelMomentum * (60 / (2 * PI) / spec.wheelInertiaKgM2)).floats(), dipoleAm2 = dipoleAm2.floats(),
+        wheelRpm = (wheelMomentum * (60 / (2 * PI) / spec.wheelInertiaKgM2)).floats(), dipoleAm2 = coilDipole.floats(),
         panelW = panels.map { it.toFloat() }, controlMode = control?.mode ?: AttitudeControl.OFF,
         sunAngleDeg = control?.sunAngleDeg?.toFloat() ?: Float.NaN,
+        tempC = (thermal.facesC + thermal.insideC).map { it.toFloat() }, heaterOn = thermal.heaterOn,
     )
 }

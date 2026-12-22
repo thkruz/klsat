@@ -61,6 +61,7 @@ class CoreTest {
         assertEquals(listOf(Stage.ACCEPTED, Stage.COMPLETED), r.verifications(id).map { it.stage })
         val bad = r.command(99)
         assertEquals(Reason.UNKNOWN_OPCODE, r.verifications(bad).single().reason)
+        assertEquals(Reason.UNKNOWN_OPCODE, r.verifications(r.command(Opcode.SET_FAULT, 1, 1)).single().reason, "no hardware model to break")
         val m = r.command(Opcode.SET_MODE, 3)
         assertEquals(Reason.BAD_ARGUMENTS, r.verifications(m).single().reason)
     }
