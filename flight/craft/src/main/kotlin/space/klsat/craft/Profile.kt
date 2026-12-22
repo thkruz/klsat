@@ -40,6 +40,8 @@ data class CraftProfile(
     val lowBattery: LowBatteryRule? = null,
     /** Null lets every frame through, as over a cable. */
     val radio: RadioSpec? = null,
+    /** Null leaves the simulated camera without a direction. */
+    val camera: CameraSpec? = null,
 ) {
     companion object {
         /** A profile shipped with the program, or null. */
@@ -111,6 +113,13 @@ data class CraftProfile(
                     num(r["lineLossDb"], "lineLossDb").also { require(it >= 0) { "lineLossDb must not be negative" } }, antennas,
                 )
             }
+            fun camera(c: Map<*, *>): CameraSpec {
+                fun axis(name: String) = vec(c[name], "camera $name").also { require(it.norm > 0) { "camera $name is zero" } }.unit()
+                fun pixels(name: String) = positive(c[name], name).also { require(it == Math.floor(it) && it in 16.0..4096.0) { "$name must be a whole number from 16 to 4096" } }.toInt()
+                val look = axis("boresight"); val up = axis("up")
+                require(Math.abs(look dot up) < 1e-6) { "camera up must be at a right angle to its boresight" }
+                return CameraSpec(look, up, positive(c["fovDeg"], "fovDeg").also { require(it < 180) { "fovDeg must be under 180" } }, pixels("widthPx"), pixels("heightPx"))
+            }
             fun lowBattery(c: Map<*, *>) = LowBatteryRule(num(c["safeBelowPct"], "safeBelowPct"), num(c["nominalFromPct"], "nominalFromPct"))
             val o = obj(Json.parse(json), "profile")
             require(o["schema"] == "klsat.craft/1") { "unknown profile schema ${o["schema"]}" }
@@ -130,7 +139,7 @@ data class CraftProfile(
                 id, o["displayName"] as? String ?: id, num(orbit["epochUtcMs"], "epochUtcMs").toLong(),
                 OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources, vehicle(o),
                 (o["control"])?.let { control(obj(it, "control")) }, (o["lowBattery"])?.let { lowBattery(obj(it, "lowBattery")) },
-                (o["radio"])?.let { radio(obj(it, "radio")) },
+                (o["radio"])?.let { radio(obj(it, "radio")) }, (o["camera"])?.let { camera(obj(it, "camera")) },
             )
         }
     }

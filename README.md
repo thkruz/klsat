@@ -60,6 +60,26 @@ The `radio` block of the profile gives its transmitter, receiver and two antenna
 
 If the phone supplies the attitude, turning the phone turns the panels and the simulated sensors with it.
 
+### Pictures of the Earth
+
+The `camera` block of the profile says which way the camera points and how wide it sees. Without a renderer every picture is a test pattern. With `--camera-url` the simulator asks a program that you run for the real view:
+
+```sh
+./gradlew -q :flight:sim:run --args="--host localhost --token dev --craft klsat-2 --camera-url http://127.0.0.1:8790/capture"
+```
+
+For each picture it sends an HTTP POST with this JSON, and expects status 200 with a JPEG within 9 seconds:
+
+| Field | Meaning |
+|---|---|
+| `utcMs` | Mission time, for the sunlight |
+| `positionKm` | Camera position in Earth-fixed axes: x to latitude 0 and longitude 0, z to the north pole |
+| `look`, `up` | Directions of the view and of the top of the picture, same axes |
+| `fovDeg` | Angle over the height of the picture |
+| `width`, `height` | Size in pixels |
+
+If the renderer does not answer, the capture fails; the test pattern does not take its place. The cubesat keeps its panels to the Sun, so its camera sees sunlit ground for about 20 minutes of each orbit and space for much of the rest.
+
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
 ## Protocol changes

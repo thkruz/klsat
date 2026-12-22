@@ -20,7 +20,7 @@ class PhoneHardware(
  */
 class Craft(
     val profile: CraftProfile, private val clock: FlightClock, private val missionUtcMs: () -> Long,
-    phone: PhoneHardware? = null, simulatedCamera: CameraProvider? = null,
+    phone: PhoneHardware? = null, pictures: PictureSource? = null,
 ) {
     /** The source in use per component after AUTO is settled: SIMULATED, PHONE or NONE. */
     val inUse: Map<Component, Source> = Component.entries.associateWith { c ->
@@ -138,7 +138,16 @@ class Craft(
     val netPos: NetPosProvider? = if (uses(Component.GPS, Source.PHONE)) phone!!.netPos else null
 
     val camera: CameraProvider? = when (inUse[Component.CAMERA]) {
-        Source.PHONE -> phone!!.camera; Source.SIMULATED -> simulatedCamera; else -> null
+        Source.PHONE -> phone!!.camera
+        // The view is fixed here, on the core's thread: the craft moves on while the picture is made.
+        Source.SIMULATED -> pictures?.let { p -> object : CameraProvider { override fun capture(callback: (CaptureResult) -> Unit) = p.take(cameraView(), callback) } }
+        else -> null
+    }
+
+    /** What the simulated camera sees now, or null when the profile describes none. */
+    fun cameraView(): CameraView? = profile.camera?.let { c ->
+        val utcMs = missionUtcMs(); val q = vehicle.attitude
+        CameraView(utcMs, Frames.toFixed(orbit.at(utcMs).r, utcMs), Frames.toFixed(q.rotate(c.boresight), utcMs), Frames.toFixed(q.rotate(c.up), utcMs), c.fovDeg, c.widthPx, c.heightPx)
     }
 
     /** Null for the modeled battery, which is part of the flight core. */

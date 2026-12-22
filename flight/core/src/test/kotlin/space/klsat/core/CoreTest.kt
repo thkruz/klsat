@@ -111,6 +111,23 @@ class CoreTest {
         assertEquals(listOf(Stage.ACCEPTED, Stage.COMPLETED), r.verifications(1).map { it.stage })
     }
 
+    @Test fun getImageSendsOnlyTheRangesAskedFor() {
+        val r = Rig(); r.setMode(1)
+        r.command(Opcode.CAPTURE); r.step(100)                      // 10000 bytes: chunks 0, 1, 2
+        fun ask(vararg args: Int): Pair<List<Int>, Packet.Verification> {
+            r.sink.clear(); val id = r.command(Opcode.GET_IMAGE, *(intArrayOf(0, 1) + args).map { it.toByte() }.toByteArray())
+            return r.sink.all<Packet.ImageChunk>().map { it.chunkIndex } to r.verifications(id).last()
+        }
+        assertEquals(listOf(1), ask(0, 1, 0, 1).first)
+        assertEquals(listOf(0, 2), ask(0, 2, 0, 1, 0, 0, 0, 1).first)
+        assertEquals(listOf(0, 1, 2), ask(0, 0, 0, 2, 0, 1, 0, 2).first)    // overlapping ranges send a chunk once
+        assertEquals(3, ask(0, 1, 0, 1).second.payload[3].toInt())          // the count of the whole image
+        for (bad in listOf(intArrayOf(0), intArrayOf(0, 1), intArrayOf(0, 1, 0, 0), intArrayOf(0, 3, 0, 1), intArrayOf(0, 1, 0, 3), IntArray(33 * 4) { if (it % 4 == 3) 1 else 0 })) {
+            val (sent, v) = ask(*bad)
+            assertEquals(emptyList(), sent); assertEquals(Stage.REJECTED, v.stage); assertEquals(Reason.BAD_ARGUMENTS, v.reason)
+        }
+    }
+
     @Test fun listAndGetImageChunking() {
         val r = Rig(); r.setMode(1)
         r.command(Opcode.CAPTURE); r.step(100)

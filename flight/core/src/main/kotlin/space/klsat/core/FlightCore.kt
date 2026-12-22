@@ -75,6 +75,8 @@ class FlightCore(
         const val CMD_HISTORY = 256
         /** A capture with no result after this long (core clock) is abandoned and rejected as a hardware failure. */
         const val CAPTURE_TIMEOUT_MS = 10_000L
+        /** Most chunk ranges in one GET_IMAGE. */
+        const val MAX_IMAGE_RANGES = 32
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
@@ -215,6 +217,7 @@ class FlightCore(
             "rotation" to config.hasRotation, "camera" to config.hasCamera, "cameraSizes" to config.cameraSizes,
             "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
+            "imageRanges" to true,
         ),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
@@ -669,13 +672,18 @@ class FlightCore(
                 verify(id, Stage.COMPLETED, 0, bb.array())
             }
             Opcode.GET_IMAGE -> {
-                if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
+                // args: u16 imageId, then up to MAX_IMAGE_RANGES of (u16 firstChunk, u16 chunks); without a range the whole image is sent.
+                if (c.args.size < 2 || (c.args.size - 2) % 4 != 0 || c.args.size > 2 + 4 * MAX_IMAGE_RANGES) return reject(id, Reason.BAD_ARGUMENTS)
                 val imgId = a.short.toInt() and 0xFFFF
                 val data = images.load(imgId) ?: return reject(id, Reason.NOT_FOUND)
-                verify(id, Stage.ACCEPTED, 0)
                 val count = maxOf(1, (data.size + PacketCodec.MAX_CHUNK - 1) / PacketCodec.MAX_CHUNK)
+                val ranges = List((c.args.size - 2) / 4) { val first = a.short.toInt() and 0xFFFF; first until first + (a.short.toInt() and 0xFFFF) }
+                if (ranges.any { it.isEmpty() || it.last >= count }) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                // Every chunk goes out once, however the ranges overlap.
+                val wanted = if (ranges.isEmpty()) (0 until count).toList() else ranges.flatten().distinct().sorted()
                 val crc = Crc.crc32(data)
-                for (k in 0 until count) {
+                for (k in wanted) {
                     val from = k * PacketCodec.MAX_CHUNK
                     val to = minOf(data.size, from + PacketCodec.MAX_CHUNK)
                     sendPacket(Packet.ImageChunk(clock.utcMs(), false, imgId, k, count, data.size.toLong(), crc, data.copyOfRange(from, to)))

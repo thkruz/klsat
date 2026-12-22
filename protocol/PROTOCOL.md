@@ -239,7 +239,7 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 | 2 | SET_MODE | `u8 mode`, or for mode 2 optionally `u8 mode`, `u16 engineeringIntervalS` | mode 0, 1 or 2; the interval form is valid for mode 2 only, 0 to 65535 s, the u16 limit (0 = no engineering samples), kept across restarts; the mode 2 flag is kept across restarts too; mode 1 may be refused with reason 10, see Low battery |
 | 3 | CAPTURE | none | requires NOMINAL |
 | 4 | LIST_IMAGES | none | |
-| 5 | GET_IMAGE | `u16 imageId` | |
+| 5 | GET_IMAGE | `u16 imageId`, then optionally 1 to 32 x (`u16 firstChunk`, `u16 chunks`) | without ranges the whole image is sent; with ranges only those chunks, each once, for a craft with the `imageRanges` capability; an empty range or one past the last chunk is rejected as bad arguments |
 | 6 | SET_OVERRIDE | `u8 channel`, `f32 value`, `u16 durationS` | instructor channel only; 1 to 600 s |
 | 7 | CLEAR_OVERRIDE | `u8 channel` | instructor channel only |
 | 8 | SET_GPS | `u8 receiver` (0 or 1), `u8 realCoordinates` (0 or 1) | instructor channel only; both values persist across restart; defaults receiver 1, real coordinates 0 |
@@ -414,14 +414,15 @@ Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `
 
 - CAPTURE: `u16 imageId`.
 - LIST_IMAGES: `u8 n`, then n x (`u16 imageId`, `u32 length`, `u32 crc32`, `u64 capturedUtcMs`).
-- GET_IMAGE: `u16 imageId`, `u16 chunkCount`; sent after the last chunk.
+- GET_IMAGE: `u16 imageId`, `u16 chunkCount` (of the whole image, also when only some chunks were asked for); sent after the last chunk.
 - A duplicate replays the stored final stage with reason 5.
 
 ## APID 8 Image chunk
 
 `u16 imageId`, `u16 chunkIndex`, `u16 chunkCount`, `u32 totalLength`, `u32 crc32` (IEEE CRC-32
 of the whole image), then up to 4096 data bytes. The ground reassembles by imageId, checks
-length and CRC before display, and may reissue GET_IMAGE (new commandId) after an interruption.
+length and CRC before display, and may reissue GET_IMAGE (new commandId) after an interruption. When some chunks have
+arrived and the craft's hello has the `imageRanges` capability, the ground asks only for the missing ones.
 
 ## Schedule
 

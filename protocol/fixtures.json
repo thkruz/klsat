@@ -69,6 +69,28 @@
   }
  },
  {
+  "name": "cmd-get-image-ranges",
+  "hex": "1805c0080016000001a28b992800000000090500070001000200280001",
+  "decoded": {
+   "kind": "command",
+   "seq": 8,
+   "utcMs": 1797638400000,
+   "commandId": 9,
+   "opcode": 5,
+   "imageId": 7,
+   "imageRanges": [
+    [
+     1,
+     2
+    ],
+    [
+     40,
+     1
+    ]
+   ]
+  }
+ },
+ {
   "name": "cmd-set-override",
   "hex": "1805c0060013000001a28b992800000000070600414800000078",
   "decoded": {
