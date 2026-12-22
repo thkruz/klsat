@@ -82,7 +82,7 @@ For each picture it sends an HTTP POST with this JSON, and expects status 200 wi
 | `fovDeg` | Angle over the height of the picture |
 | `width`, `height` | Size in pixels |
 
-If the renderer does not answer, the capture fails; the test pattern does not take its place. While KLSAT-2 points at the Sun, its camera looks the opposite way, so it sees sunlit ground for about 20 minutes of each orbit, and the horizon or space for most of the rest. For pictures of the ground at any time, point it at the Earth first.
+If the renderer does not answer, the capture fails; the test pattern does not take its place. While KLSAT-2 points at the Sun, its camera looks 135 degrees away from the Sun, so it sees sunlit ground for only part of each orbit, and the night side, the horizon or space for the rest. For pictures of the ground at any time, point it at the Earth first.
 
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
