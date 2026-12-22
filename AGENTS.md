@@ -1,0 +1,11 @@
+# Working in klsat
+
+This repository is meant to be public under AGPL-3.0-or-later, so treat every commit as public. No credentials, network addresses, real session recordings or real coordinates. Do not commit PROJECT_STATE.md; it is ignored and stays local.
+
+- `flight/core` owns flight state, onboard command validation, duplicate handling, effects and telemetry generation. The build fails if it imports Android.
+- `protocol` is the only source of the wire protocol. Ground software copies it. Follow "Protocol changes" in the README.
+- The spacecraft validates every command itself, whatever the ground approved. Keep acceptance, progress, completion and observed effect distinct, and keep unknown outcomes unknown across contact gaps.
+- Never import code from `klgs`. The two repositories share only the protocol files.
+- Build with JDK 21: `./gradlew build`.
+
+If the division checkout is available, read ARCHITECTURE.md, DEPENDENCIES.md and SIMULATION-CONTRACTS.md one folder up.

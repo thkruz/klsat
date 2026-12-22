@@ -1,0 +1,663 @@
+package space.klsat.core
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** Static description of the platform the core runs on. */
+data class FlightConfig(
+    /** "sim" or "phone" (sent in hello). */
+    val target: String = "sim",
+    val build: String = "0.1.0",
+    val hasBattery: Boolean = false,
+    val hasBatteryCurrent: Boolean = false,
+    val hasRotation: Boolean = true,
+    val hasCamera: Boolean = true,
+    val cameraSizes: List<String> = listOf("1280x720"),
+    /** Default policy for BATT_* channels: 0 PHYSICAL (phone) or 1 SIMULATED (sim). */
+    val batteryDefaultPolicy: Int = 1,
+    /** Attitude packet source code: 1 physical, 2 simulated. */
+    val attitudeSource: Int = 2,
+    /** Sensors packet source code: 1 physical, 2 simulated. */
+    val sensorsSource: Int = 2,
+    val hasLight: Boolean = false, val hasPressure: Boolean = false, val hasProximity: Boolean = false,
+    val hasAccel: Boolean = false, val hasGyro: Boolean = false, val hasMag: Boolean = false,
+    val hasGps: Boolean = false,
+    /** Phone make and model for hello (android.os.Build.MANUFACTURER and MODEL, nothing else); null reports no device. */
+    val deviceManufacturer: String? = null, val deviceModel: String? = null,
+)
+
+object Policy { const val PHYSICAL = 0; const val SIMULATED = 1; const val AUTO = 2; const val OVERRIDE = 3 }
+
+/** The ground's answer to a contact request (or an unasked renewal or release). [atMono] is the craft's clock at receipt. */
+data class ContactInstruction(val hold: Boolean, val holdS: Long, val atMono: Long)
+
+/**
+ * The shared flight software. Transport neutral: feed it [onText], [onBinary] and [tick];
+ * it writes to [sink]. All public methods are synchronized, so socket threads and the tick thread may share it.
+ */
+class FlightCore(
+    private val config: FlightConfig,
+    private val clock: FlightClock,
+    private val sink: FlightSink,
+    private val kv: KeyValueStore,
+    private val images: ImageStore,
+    private val camera: CameraProvider?,
+    private val battery: BatteryProvider?,
+    private val attitude: AttitudeProvider?,
+    private val log: (String) -> Unit = {},
+    private val sensors: SensorsProvider? = null,
+    private val gps: GpsProvider? = null,
+    private val netPos: NetPosProvider? = null,
+) {
+    companion object {
+        const val STALE_MS = 5000L
+        const val RECORDER_MAX = 600
+        const val CMD_HISTORY = 256
+        /** A capture with no result after this long (core clock) is abandoned and rejected as a hardware failure. */
+        const val CAPTURE_TIMEOUT_MS = 10_000L
+        const val HK_PERIOD_MS = 1000L
+        /** Sensors frames recorded during loss of signal; a recorder of its own, apart from the 600 housekeeping frames. */
+        const val SENSOR_RECORDER_MAX = 600
+        const val ATT_PERIOD_MS = 200L
+        const val ATT_PERIOD_MIN_MS = 100L
+        const val ATT_PERIOD_MAX_MS = 2000L
+        private const val KEY_BOOT = "bootCount"
+        private const val KEY_CMDS = "commandLog"
+        private const val KEY_POWER_SAVE = "powerSave"
+        private const val KEY_ENG_INTERVAL = "engineeringIntervalS"
+        private const val KEY_GPS_RECEIVER = "gpsReceiver"
+        private const val KEY_GPS_REAL = "gpsReal"
+        /** GPS packet period (APID 10), real milliseconds. */
+        const val GPS_PERIOD_MS = 5000L
+        /** Mode values in housekeeping: 0 SAFE, 1 NOMINAL, 2 POWER_SAVE. */
+        const val MODE_POWER_SAVE = 2
+        const val ENG_INTERVAL_DEFAULT_S = 600
+        const val ENG_INTERVAL_MAX_S = 65_535
+        val CHANNEL_IDS = listOf("BATT_SOC", "BATT_V", "BATT_I", "BATT_T", "EPS_GEN", "EPS_LOAD", "SUN_ILLUM")
+        /** Index of the sun sensor channel in housekeeping. */
+        const val SUN_CHANNEL = 6
+        const val CHANNEL_COUNT = 7
+    }
+
+    /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
+    private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
+    private class Finished(val token: Long, val result: CaptureResult)
+
+    private var pending: PendingCapture? = null
+    private var captureToken = 0L
+    /** Results handed over by the camera's own thread; drained by tick() so core state stays on one thread. */
+    private val finished = java.util.concurrent.ConcurrentLinkedQueue<Finished>()
+
+    private class Final(val stage: Int, val payload: ByteArray)
+
+    private val seq = SequenceCounters()
+    private val cmdLog = LinkedHashMap<Long, Final>()
+    private val recorder = ArrayDeque<Packet.Housekeeping>()
+    private val sensorRecorder = ArrayDeque<Packet.Sensors>()
+
+    // --- contact handshake and power save (decisions live in PowerSaveController) ---
+    private var instruction: ContactInstruction? = null
+    private var linkToken: Any? = null
+    /** Counts link connections, so a request lost with a dropped link can be sent again. */
+    var linkCount = 0; private set
+    val linkConnected: Boolean @Synchronized get() = linkToken != null
+    /** Counts contact passes: every AOS, and the start of a loaded schedule. */
+    var passId = 0; private set
+    /** When the last command was accepted, or null. */
+    var lastCommandMono: Long? = null; private set
+
+    /** The link layer reports its connection here; [token] identifies the socket, so a late close of an old one is ignored. */
+    @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++ }
+    @Synchronized fun linkClosed(token: Any) { if (linkToken === token) linkToken = null }
+
+    @Synchronized fun takeInstruction(): ContactInstruction? = instruction.also { instruction = null }
+
+    @Synchronized fun sendContactRequest() =
+        sink.sendText(Json.write(linkedMapOf("type" to "contact_request", "missionId" to (missionId ?: ""))))
+
+    /** Tell the ground the craft is going to sleep; [wakeInS] is the time to the wake before the next contact, when known. */
+    @Synchronized fun sendSleepNotice(reason: String, wakeInS: Long?, radioOff: Boolean) =
+        sink.sendText(Json.write(linkedMapOf<String, Any?>("type" to "sleep_notice", "reason" to reason, "radioOff" to radioOff) +
+            (if (wakeInS == null) emptyMap() else mapOf("wakeInS" to wakeInS))))
+
+    /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
+    @Synchronized fun busy(): Boolean = linkToken != null &&
+        (captureState == 1 || (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) || sink.backlog() > 0)
+
+    // --- state ---
+    var mode = 0; private set
+    /** Seconds between engineering samples while asleep in power save; 0 = none. Persisted. */
+    var engineeringIntervalS = ENG_INTERVAL_DEFAULT_S; private set
+    var contact = 1; private set
+    var sun = 2; private set
+    var linkMode = LinkMode.ENGINEERING; private set
+    var captureState = 0; private set
+    var bootCount = 0; private set
+    var missionId: String? = null; private set
+    val recorderDepth: Int @Synchronized get() = recorder.size
+
+    private var schedule: Schedule? = null
+    private var t0Mono = 0L
+    private var missionS = 0.0
+    private var eventIdx = 0
+    private var expired = false
+    private var lastTick = -1L
+    private var nextHk = -1L
+    private var nextAtt = -1L
+    private var attPeriodMs = ATT_PERIOD_MS
+    private var nextGps = -1L
+    /** What the core last told the receiver: true = switched on. */
+    private var gpsActive = false
+    /** Ground switches, kept across restarts. The receiver is on by default; real coordinates are off by default. */
+    var gpsReceiverEnabled = true; private set
+    var gpsRealCoordinates = false; private set
+    private var power = PowerSpec()
+    private var socWh = power.initialSocPct * power.capacityWh / 100.0
+    private var genW = 0.0
+    private var loadW = 0.0
+
+    private val physVal = FloatArray(4) { Float.NaN }
+    private val physTime = LongArray(4)
+    private val basePolicy = IntArray(CHANNEL_COUNT) { if (it < 4) config.batteryDefaultPolicy else Policy.SIMULATED }
+    private val ovValue = FloatArray(CHANNEL_COUNT)
+    private val ovUntil = LongArray(CHANNEL_COUNT) { -1L }
+
+    init {
+        bootCount = (((kv.getString(KEY_BOOT)?.toIntOrNull() ?: 0) + 1) and 0xFFFF)
+        kv.putString(KEY_BOOT, bootCount.toString())
+        kv.getString(KEY_CMDS)?.lineSequence()?.forEach { line ->
+            val p = line.split(':')
+            if (p.size == 3) {
+                val id = p[0].toLongOrNull(); val st = p[1].toIntOrNull()
+                if (id != null && st != null) cmdLog[id] = Final(st, unhex(p[2]))
+            }
+        }
+        engineeringIntervalS = kv.getString(KEY_ENG_INTERVAL)?.toIntOrNull()?.coerceIn(0, ENG_INTERVAL_MAX_S) ?: ENG_INTERVAL_DEFAULT_S
+        if (kv.getString(KEY_POWER_SAVE) == "1") mode = MODE_POWER_SAVE
+        gpsReceiverEnabled = kv.getString(KEY_GPS_RECEIVER) != "0"
+        gpsRealCoordinates = kv.getString(KEY_GPS_REAL) == "1"
+        refreshModel()
+    }
+
+    // ---------------- public surface ----------------
+
+    /** hello control object for this platform. */
+    @Synchronized fun helloJson(): String = Json.write(linkedMapOf(
+        "type" to "hello", "protocol" to Build.PROTOCOL_VERSION, "target" to config.target, "build" to config.build,
+        "capabilities" to linkedMapOf(
+            "battery" to config.hasBattery, "batteryCurrent" to config.hasBatteryCurrent,
+            "rotation" to config.hasRotation, "camera" to config.hasCamera, "cameraSizes" to config.cameraSizes,
+            "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
+            "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
+        ),
+    ) + if (config.deviceManufacturer != null && config.deviceModel != null)
+        mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap())
+
+    /** Send hello through the sink. Call after every (re)connect. */
+    @Synchronized fun sendHello() = sink.sendText(helloJson())
+
+    /** Set the base policy of a channel (0 PHYSICAL, 1 SIMULATED, 2 AUTO). */
+    /** Attitude packet period in ms, clamped to 100..2000; 0 turns the attitude stream off. Default [ATT_PERIOD_MS]. Affects the next emission onward. */
+    @Synchronized fun setAttitudePeriodMs(ms: Long) {
+        attPeriodMs = if (ms == 0L) 0L else ms.coerceIn(ATT_PERIOD_MIN_MS, ATT_PERIOD_MAX_MS)
+        if (attPeriodMs == 0L) return
+        // A shorter period takes effect within one new period, not after the old, longer wait.
+        if (lastTick >= 0 && nextAtt > lastTick + attPeriodMs) nextAtt = lastTick + attPeriodMs
+    }
+    val attitudePeriodMs: Long @Synchronized get() = attPeriodMs
+
+    @Synchronized fun setPolicy(channel: Int, policy: Int) {
+        require(channel in 0 until CHANNEL_COUNT && policy in 0..2)
+        basePolicy[channel] = policy
+    }
+
+    /** Modeled state of charge, percent. */
+    val modeledSocPct: Double @Synchronized get() = socWh / power.capacityWh * 100.0
+
+    @Synchronized fun onText(json: String) {
+        try {
+            val o = Json.parse(json) as? Map<*, *> ?: return
+            @Suppress("UNCHECKED_CAST")
+            when (o["type"]) {
+                "paired" -> missionId = o["missionId"] as? String
+                "schedule" -> applySchedule(Schedule.fromJson(o as Map<String, Any?>))
+                "contact_instruction" -> {
+                    val action = o["action"] as? String
+                    if (action != "HOLD" && action != "RELEASE") return log("ignored contact instruction $action")
+                    instruction = ContactInstruction(action == "HOLD", (o["holdS"] as? Number)?.toLong() ?: 0L, clock.monoMs())
+                }
+                else -> log("ignored control ${o["type"]}")
+            }
+        } catch (e: Exception) { log("bad control message: ${e.message}") }
+    }
+
+    @Synchronized fun onBinary(bytes: ByteArray) {
+        val d = try { PacketCodec.decode(bytes) } catch (e: PacketException) { log("rejected packet: ${e.message}"); return }
+        val p = d.packet
+        if (p is Packet.Command) handleCommand(p)
+    }
+
+    /** Advance the core to monotonic time [nowMonoMs]. Call at least every ~100 ms. */
+    @Synchronized fun tick(nowMonoMs: Long) {
+        val now = nowMonoMs
+        if (lastTick < 0) { lastTick = now; nextHk = now; nextAtt = now; nextGps = now }
+        advanceModel(now)
+        lastTick = now
+        updateGps()
+        pollCapture(now)
+        pollBattery()
+        if (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) dumpRecorder()
+        if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
+        while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); nextHk += HK_PERIOD_MS }
+        if (attPeriodMs == 0L) nextAtt = now
+        else if (now - nextAtt > 5 * attPeriodMs) nextAtt = now
+        while (attPeriodMs > 0 && now >= nextAtt) { emitAttitude(now, now - nextAtt); nextAtt += attPeriodMs }
+        if (nextGps < 0 || now - nextGps > 5 * GPS_PERIOD_MS) nextGps = now
+        while (now >= nextGps) { emitGps(now - nextGps); nextGps += GPS_PERIOD_MS }
+    }
+
+    // ---------------- GPS receiver (APID 10) ----------------
+
+    /** The receiver runs only while the craft is awake (this is called from the tick), the link carries live packets, and the ground switch is on. */
+    private fun updateGps() {
+        val want = gpsReceiverEnabled && linkUp() && !expired
+        if (want == gpsActive) return
+        gpsActive = want
+        try { gps?.setActive(want) } catch (e: Exception) { log("gps provider: ${e.message}") }
+        try { netPos?.setActive(want) } catch (e: Exception) { log("network position provider: ${e.message}") }
+    }
+
+    /** The craft is going to sleep (power save) or the service is stopping: switch the receiver off now and stop sampling. */
+    @Synchronized fun releaseGps() {
+        gpsActive = false
+        try { gps?.setActive(false) } catch (e: Exception) { log("gps provider: ${e.message}") }
+        try { netPos?.setActive(false) } catch (e: Exception) { log("network position provider: ${e.message}") }
+    }
+
+    /** Simulated orbit position at the current mission time, or null without a schedule track or after the schedule expired. */
+    private fun simPosition(): OrbitPosition? {
+        val s = schedule ?: return null
+        if (expired) return null
+        return s.track?.at(missionS)
+    }
+
+    private fun gpsPacket(lagMs: Long): Packet.Gps {
+        val sim = simPosition()
+        val phys = if (gpsReceiverEnabled) gps?.sample() else null
+        val state = if (phys == null) GpsState.OFF else phys.state
+        val fixed = state == GpsState.FIX_2D || state == GpsState.FIX_3D
+        val real = gpsRealCoordinates && fixed
+        fun f(v: Double?) = v?.toFloat() ?: Float.NaN
+        return Packet.Gps(
+            clock.utcMs() - lagMs, false,
+            f(sim?.latDeg), f(sim?.lonDeg), f(sim?.altKm), f(sim?.speedKmS),
+            state, gpsRealCoordinates, gpsReceiverEnabled,
+            phys?.satsInView ?: 0, phys?.satsUsed ?: 0, phys?.meanCn0DbHz ?: Float.NaN, phys?.hAccM ?: Float.NaN,
+            phys?.fixAgeMs?.let { it / 1000f } ?: Float.NaN,
+            if (real) f(phys?.latDeg) else Float.NaN, if (real) f(phys?.lonDeg) else Float.NaN, if (real) f(phys?.altM) else Float.NaN,
+            netPosBlock(),
+        )
+    }
+
+    /**
+     * Network (Wi-Fi) position block. State, accuracy and age are always sent; the coordinates only while the real-coordinates
+     * switch is on and there is a current position. Null without a provider (the packet then stays at the older length).
+     */
+    private fun netPosBlock(): Packet.NetPos? {
+        if (netPos == null) return null
+        val n = if (gpsReceiverEnabled) netPos.sample() else null
+        val state = n?.state ?: NetPosState.OFF
+        val shown = gpsRealCoordinates && state == NetPosState.POSITION
+        fun f(v: Double?) = v?.toFloat() ?: Float.NaN
+        return Packet.NetPos(
+            state, n?.accM ?: Float.NaN, n?.ageMs?.let { it / 1000f } ?: Float.NaN,
+            if (shown) f(n?.latDeg) else Float.NaN, if (shown) f(n?.lonDeg) else Float.NaN, if (shown) f(n?.altM) else Float.NaN,
+        )
+    }
+
+    private fun emitGps(lagMs: Long) {
+        if (!linkUp()) return
+        sendPacket(gpsPacket(lagMs))
+    }
+
+    // ---------------- power save support (decisions live in PowerSaveController) ----------------
+
+    /**
+     * True when the craft may sleep now: power save mode, a loaded schedule in MISSION link mode that has not
+     * expired, and out of contact. In ENGINEERING link mode or without a schedule there is no contact to wait for.
+     */
+    fun canSleep(): Boolean = synchronized(this) { sleepAllowed() && contact == 0 }
+
+    /** [canSleep] without the contact condition: a released or unanswered contact may be slept through. */
+    @Synchronized fun sleepAllowed(): Boolean =
+        mode == MODE_POWER_SAVE && schedule != null && linkMode == LinkMode.MISSION && !expired
+
+    /** Milliseconds (real time) from [nowMonoMs] to the next AOS event not yet applied, 0 if due, null if none. */
+    @Synchronized fun msToNextAos(nowMonoMs: Long): Long? {
+        val s = schedule ?: return null
+        if (expired) return null
+        val target = minOf((nowMonoMs - t0Mono) / 1000.0 * s.rate, s.validForS)
+        for (i in eventIdx until s.events.size) {
+            val e = s.events[i]
+            if (e.kind == "AOS" && e.tS <= s.validForS) return maxOf(0L, ((e.tS - target) / s.rate * 1000.0).toLong())
+        }
+        return null
+    }
+
+    /**
+     * Bring the model up to [nowMonoMs] and record one housekeeping frame in the on-board recorder, whatever the
+     * link state. Used for the brief engineering wakes of power save, when no radio link exists.
+     */
+    @Synchronized fun recordEngineeringSample(nowMonoMs: Long) {
+        if (lastTick < 0) { lastTick = nowMonoMs; nextHk = nowMonoMs; nextAtt = nowMonoMs }
+        advanceModel(nowMonoMs)
+        lastTick = nowMonoMs
+        pollBattery()
+        recorder.addLast(housekeeping(nowMonoMs, 0))
+        while (recorder.size > RECORDER_MAX) recorder.removeFirst()
+    }
+
+    // ---------------- link and model ----------------
+
+    private fun linkUp() = linkMode == LinkMode.ENGINEERING || contact == 1
+
+    private fun applySchedule(s: Schedule) {
+        val now = clock.monoMs()
+        schedule = s; t0Mono = now; missionS = 0.0; eventIdx = 0; expired = false; passId++
+        contact = if (s.initialContact) 1 else 0; sun = s.initialSun; linkMode = s.linkMode
+        power = s.power; socWh = power.initialSocPct.coerceIn(0.0, 100.0) * power.capacityWh / 100.0
+        lastTick = now
+        refreshModel()
+        missionId = s.missionId
+        sink.sendText(Json.write(linkedMapOf("type" to "schedule_ack", "missionId" to s.missionId)))
+    }
+
+    private fun refreshModel() {
+        genW = if (SunModel.lit(sun)) power.generationSunlitW else 0.0
+        loadW = if (mode == 1) power.loadNominalW else power.loadSafeW
+    }
+
+    private fun integrate(simS: Double) {
+        if (simS <= 0) return
+        refreshModel()
+        socWh = (socWh + (genW - loadW) * simS / 3600.0).coerceIn(0.0, power.capacityWh)
+    }
+
+    private fun advanceModel(now: Long) {
+        val s = schedule
+        if (s == null) { integrate((now - lastTick) / 1000.0); return }
+        if (expired) return
+        val target = (now - t0Mono) / 1000.0 * s.rate
+        val cap = minOf(target, s.validForS)
+        while (eventIdx < s.events.size && s.events[eventIdx].tS <= cap) {
+            val e = s.events[eventIdx++]
+            integrate(e.tS - missionS); missionS = maxOf(missionS, e.tS)
+            applyEvent(e.kind)
+        }
+        integrate(cap - missionS); missionS = cap
+        if (target >= s.validForS) { expired = true; contact = 2; sun = 3; refreshModel() }
+    }
+
+    private fun applyEvent(kind: String) {
+        when (kind) {
+            "AOS" -> { contact = 1; passId++ }
+            "LOS" -> contact = 0
+            "ECLIPSE_ENTER" -> sun = 0
+            "ECLIPSE_EXIT", "PENUMBRA_EXIT" -> sun = 2
+            "PENUMBRA_ENTER" -> sun = 1
+            "CAPTURE" -> scheduledCapture()
+        }
+        refreshModel()
+    }
+
+    private fun scheduledCapture() {
+        if (mode != 1) { captureState = 3; log("scheduled capture skipped: SAFE"); return }
+        if (pending != null) { log("scheduled capture skipped: busy"); return }
+        startCapture(null)
+    }
+
+    private fun pollBattery() {
+        val s = battery?.sample() ?: return
+        fun upd(i: Int, v: Float?) { if (v != null) { physVal[i] = v; physTime[i] = s.sampleMonoMs } }
+        upd(0, s.levelPct); upd(1, s.volts); upd(2, s.amps); upd(3, s.tempC)
+    }
+
+    private fun simValue(i: Int): Float {
+        val soc = modeledSocPct
+        val volts = 3.4 + 0.8 * soc / 100.0
+        return when (i) {
+            0 -> soc; 1 -> volts; 2 -> (genW - loadW) / volts; 3 -> 25.0; 4 -> genW; 5 -> loadW; else -> SunModel.illuminanceLx(sun).toDouble()
+        }.toFloat()
+    }
+
+    /** Measured ambient light in lux from the phone, or NaN: absent on the desktop simulator, whose sensors are simulated. */
+    private fun physicalLight(): Float {
+        if (config.sensorsSource != 1) return Float.NaN
+        return sensors?.sample()?.lightLux ?: Float.NaN
+    }
+
+    private fun resolve(i: Int, now: Long): ChannelReading {
+        val phys = when { i < 4 -> physVal[i]; i == SUN_CHANNEL -> physicalLight(); else -> Float.NaN }
+        val havePhys = !phys.isNaN()
+        // The light sensor reports on change only, so a held value counts as current while it is registered.
+        val age = if (havePhys && i < 4) maxOf(0L, now - physTime[i]) else 0L
+        val sim = simValue(i)
+        var policy = basePolicy[i]
+        if (ovUntil[i] >= 0 && now < ovUntil[i]) {
+            return ChannelReading(phys, sim, ovValue[i], 2, Policy.OVERRIDE, 0, 0)
+        }
+        if (ovUntil[i] >= 0) ovUntil[i] = -1
+        val physQuality = if (age > STALE_MS) 1 else 0
+        return when (policy) {
+            Policy.PHYSICAL ->
+                if (havePhys) ChannelReading(phys, sim, phys, 1, policy, physQuality, age)
+                else ChannelReading(phys, sim, Float.NaN, 0, policy, 2, 0)
+            Policy.AUTO ->
+                if (havePhys && age <= STALE_MS) ChannelReading(phys, sim, phys, 1, policy, 0, age)
+                else ChannelReading(phys, sim, sim, 2, policy, 0, 0)
+            else -> ChannelReading(phys, sim, sim, 2, Policy.SIMULATED, 0, 0)
+        }
+    }
+
+    private fun housekeeping(now: Long, lagMs: Long): Packet.Housekeeping {
+        val list = images.list()
+        return Packet.Housekeeping(
+            clock.utcMs() - lagMs, false, mode, if (schedule == null) 0 else missionS.toLong(), contact, sun, linkMode.code,
+            List(CHANNEL_COUNT) { resolve(it, now) }, minOf(list.size, 255), list.lastOrNull()?.id ?: 0, captureState,
+            recorder.size, bootCount,
+        )
+    }
+
+    private fun emitHousekeeping(now: Long, lagMs: Long) {
+        val hk = housekeeping(now, lagMs)
+        if (linkUp()) sendPacket(hk)
+        else { recorder.addLast(hk); while (recorder.size > RECORDER_MAX) recorder.removeFirst() }
+    }
+
+    private fun dumpRecorder() {
+        val frames = recorder.toList(); recorder.clear()
+        for (f in frames) sendPacket(f.copy(playback = true))
+        val sens = sensorRecorder.toList(); sensorRecorder.clear()
+        for (f in sens) sendPacket(f.copy(playback = true))
+    }
+
+    private fun sensorsPacket(now: Long, lagMs: Long): Packet.Sensors {
+        val s = sensors?.sample()
+        val nan3 = List(3) { Float.NaN }
+        fun v3(a: FloatArray?) = if (a != null && a.size == 3) a.toList() else nan3
+        if (s == null) return Packet.Sensors(clock.utcMs() - lagMs, false, Float.NaN, Float.NaN, Float.NaN, nan3, nan3, nan3, config.sensorsSource, 0)
+        val age = s.oldestMonoMs?.let { maxOf(0L, now - it) } ?: 0L
+        return Packet.Sensors(
+            clock.utcMs() - lagMs - age, false, s.lightLux ?: Float.NaN, s.pressureHpa ?: Float.NaN, s.proximityCm ?: Float.NaN,
+            v3(s.accel), v3(s.gyro), v3(s.mag), config.sensorsSource, age,
+        )
+    }
+
+    private fun emitSensors(now: Long, lagMs: Long) {
+        val p = sensorsPacket(now, lagMs)
+        if (linkUp()) sendPacket(p)
+        else { sensorRecorder.addLast(p); while (sensorRecorder.size > SENSOR_RECORDER_MAX) sensorRecorder.removeFirst() }
+    }
+
+    private fun emitAttitude(now: Long, lagMs: Long) {
+        if (!linkUp()) return
+        val a = attitude?.sample()
+        val pkt = if (a == null) Packet.Attitude(clock.utcMs() - lagMs, false, Float.NaN, Float.NaN, Float.NaN, Float.NaN, config.attitudeSource, 2, 0)
+        else {
+            val age = maxOf(0L, now - a.sampleMonoMs)
+            Packet.Attitude(clock.utcMs() - lagMs - age, false, a.qx, a.qy, a.qz, a.qw, config.attitudeSource, if (age > STALE_MS) 1 else 0, age)
+        }
+        sendPacket(pkt)
+    }
+
+    private fun sendPacket(p: Packet) = sink.sendBinary(PacketCodec.encode(p, seq.next(p.apid)))
+
+    // ---------------- commands ----------------
+
+    private fun verify(id: Long, stage: Int, reason: Int, payload: ByteArray = ByteArray(0)) {
+        if (stage == Stage.ACCEPTED) lastCommandMono = clock.monoMs()
+        sendPacket(Packet.Verification(clock.utcMs(), false, id, stage, reason, payload))
+        if (stage != Stage.ACCEPTED) remember(id, Final(stage, payload))
+    }
+
+    private fun remember(id: Long, f: Final) {
+        cmdLog.remove(id); cmdLog[id] = f
+        while (cmdLog.size > CMD_HISTORY) cmdLog.remove(cmdLog.keys.first())
+        kv.putString(KEY_CMDS, cmdLog.entries.joinToString("\n") { "${it.key}:${it.value.stage}:${hex(it.value.payload)}" })
+    }
+
+    private fun reject(id: Long, reason: Int) = verify(id, Stage.REJECTED, reason)
+
+    private fun handleCommand(c: Packet.Command) {
+        val id = c.commandId
+        if (pending?.commandId == id) {
+            sendPacket(Packet.Verification(clock.utcMs(), false, id, Stage.ACCEPTED, Reason.DUPLICATE, ByteArray(0))); return
+        }
+        cmdLog[id]?.let {
+            sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
+        }
+        val op = c.opcode
+        if (op !in 1..8) return reject(id, Reason.UNKNOWN_OPCODE)
+        if (op <= 5) {
+            if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
+            if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
+        }
+        val a = ByteBuffer.wrap(c.args).order(ByteOrder.BIG_ENDIAN)
+        when (op) {
+            Opcode.PING -> { verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0) }
+            Opcode.SET_MODE -> {
+                // args: u8 mode (0 SAFE, 1 NOMINAL, 2 POWER_SAVE); POWER_SAVE may add u16 engineeringIntervalS (big-endian).
+                val m = if (c.args.isEmpty()) -1 else c.args[0].toInt() and 0xFF
+                val okShape = (c.args.size == 1 && m in 0..2) || (c.args.size == 3 && m == MODE_POWER_SAVE)
+                if (!okShape) return reject(id, Reason.BAD_ARGUMENTS)
+                val interval = if (c.args.size == 3) ((c.args[1].toInt() and 0xFF) shl 8) or (c.args[2].toInt() and 0xFF) else null
+                if (interval != null && interval > ENG_INTERVAL_MAX_S) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                mode = m
+                if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
+                kv.putString(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
+                refreshModel()
+                verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.CAPTURE -> {
+                if (c.args.isNotEmpty()) return reject(id, Reason.BAD_ARGUMENTS)
+                if (mode != 1) return reject(id, Reason.WRONG_MODE)
+                if (captureState == 1) return reject(id, Reason.BUSY)
+                verify(id, Stage.ACCEPTED, 0)
+                if (camera == null) return reject(id, Reason.HARDWARE_FAILURE)
+                startCapture(id)
+            }
+            Opcode.LIST_IMAGES -> {
+                if (c.args.isNotEmpty()) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                val list = images.list().takeLast(255)
+                val bb = ByteBuffer.allocate(1 + list.size * 18).order(ByteOrder.BIG_ENDIAN)
+                bb.put(list.size.toByte())
+                for (i in list) { bb.putShort(i.id.toShort()); bb.putInt(i.length.toInt()); bb.putInt(i.crc32.toInt()); bb.putLong(i.capturedUtcMs) }
+                verify(id, Stage.COMPLETED, 0, bb.array())
+            }
+            Opcode.GET_IMAGE -> {
+                if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
+                val imgId = a.short.toInt() and 0xFFFF
+                val data = images.load(imgId) ?: return reject(id, Reason.NOT_FOUND)
+                verify(id, Stage.ACCEPTED, 0)
+                val count = maxOf(1, (data.size + PacketCodec.MAX_CHUNK - 1) / PacketCodec.MAX_CHUNK)
+                val crc = Crc.crc32(data)
+                for (k in 0 until count) {
+                    val from = k * PacketCodec.MAX_CHUNK
+                    val to = minOf(data.size, from + PacketCodec.MAX_CHUNK)
+                    sendPacket(Packet.ImageChunk(clock.utcMs(), false, imgId, k, count, data.size.toLong(), crc, data.copyOfRange(from, to)))
+                }
+                verify(id, Stage.COMPLETED, 0, u16b(imgId) + u16b(count))
+            }
+            Opcode.SET_GPS -> {
+                // args: u8 receiver (0 off, 1 on), u8 realCoordinates (0 not sent, 1 sent). Both kept across restarts.
+                if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
+                val rx = c.args[0].toInt() and 0xFF; val real = c.args[1].toInt() and 0xFF
+                if (rx > 1 || real > 1) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                gpsReceiverEnabled = rx == 1; gpsRealCoordinates = real == 1
+                kv.putString(KEY_GPS_RECEIVER, rx.toString()); kv.putString(KEY_GPS_REAL, real.toString())
+                updateGps()
+                verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.SET_OVERRIDE -> {
+                if (c.args.size != 7) return reject(id, Reason.BAD_ARGUMENTS)
+                val ch = a.get().toInt() and 0xFF; val v = a.float; val dur = a.short.toInt() and 0xFFFF
+                if (ch >= CHANNEL_COUNT || v.isNaN() || v.isInfinite() || dur !in 1..600) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                ovValue[ch] = v; ovUntil[ch] = clock.monoMs() + dur * 1000L
+                verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.CLEAR_OVERRIDE -> {
+                if (c.args.size != 1 || (c.args[0].toInt() and 0xFF) >= CHANNEL_COUNT) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0)
+                ovUntil[c.args[0].toInt() and 0xFF] = -1
+                verify(id, Stage.COMPLETED, 0)
+            }
+        }
+    }
+
+    /** Start a capture without waiting for it. [commandId] is null for a scheduled capture. */
+    private fun startCapture(commandId: Long?) {
+        val cam = camera
+        if (cam == null) { captureState = 3; return }
+        val token = ++captureToken
+        pending = PendingCapture(token, commandId, clock.monoMs())
+        captureState = 1
+        try {
+            cam.capture { r -> finished.add(Finished(token, r)) }
+        } catch (e: Exception) {
+            finished.add(Finished(token, CaptureResult.Failure("provider threw: $e")))
+        }
+    }
+
+    /** Called from tick(): finish or time out the pending capture. Results for abandoned captures are dropped. */
+    private fun pollCapture(now: Long) {
+        while (true) {
+            val f = finished.poll() ?: break
+            val p = pending
+            if (p == null || p.token != f.token) continue
+            when (val r = f.result) {
+                is CaptureResult.Success -> {
+                    val img = images.save(r.jpeg, clock.utcMs()); captureState = 2; pending = null
+                    log("capture -> $img")
+                    p.commandId?.let { verify(it, Stage.COMPLETED, 0, u16b(img)) }
+                }
+                is CaptureResult.Failure -> failCapture(p, r.message)
+            }
+        }
+        val p = pending
+        if (p != null && now - p.startMono > CAPTURE_TIMEOUT_MS) failCapture(p, "timed out")
+    }
+
+    private fun failCapture(p: PendingCapture, why: String) {
+        log("capture failed: $why")
+        captureState = 3; pending = null
+        p.commandId?.let { verify(it, Stage.REJECTED, Reason.HARDWARE_FAILURE) }
+    }
+
+    private fun u16b(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+    private fun unhex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+}

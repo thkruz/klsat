@@ -1,0 +1,10 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.local.txt
+.env
+.klsat-sim/
+# local notes, never public
+PROJECT_STATE.md

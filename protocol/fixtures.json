@@ -1,0 +1,1538 @@
+[
+ {
+  "name": "cmd-ping",
+  "hex": "1805c000000c000001a28b9928000000000101",
+  "decoded": {
+   "kind": "command",
+   "seq": 0,
+   "utcMs": 1797638400000,
+   "commandId": 1,
+   "opcode": 1
+  }
+ },
+ {
+  "name": "cmd-set-mode-nominal",
+  "hex": "1805c001000d000001a28b992800000000020201",
+  "decoded": {
+   "kind": "command",
+   "seq": 1,
+   "utcMs": 1797638400000,
+   "commandId": 2,
+   "opcode": 2,
+   "mode": 1
+  }
+ },
+ {
+  "name": "cmd-set-mode-safe",
+  "hex": "1805c002000d000001a28b992800000000030200",
+  "decoded": {
+   "kind": "command",
+   "seq": 2,
+   "utcMs": 1797638400000,
+   "commandId": 3,
+   "opcode": 2,
+   "mode": 0
+  }
+ },
+ {
+  "name": "cmd-capture",
+  "hex": "1805c003000c000001a28b9928000000000403",
+  "decoded": {
+   "kind": "command",
+   "seq": 3,
+   "utcMs": 1797638400000,
+   "commandId": 4,
+   "opcode": 3
+  }
+ },
+ {
+  "name": "cmd-list-images",
+  "hex": "1805c004000c000001a28b9928000000000504",
+  "decoded": {
+   "kind": "command",
+   "seq": 4,
+   "utcMs": 1797638400000,
+   "commandId": 5,
+   "opcode": 4
+  }
+ },
+ {
+  "name": "cmd-get-image",
+  "hex": "1805c005000e000001a28b99280000000006050007",
+  "decoded": {
+   "kind": "command",
+   "seq": 5,
+   "utcMs": 1797638400000,
+   "commandId": 6,
+   "opcode": 5,
+   "imageId": 7
+  }
+ },
+ {
+  "name": "cmd-set-override",
+  "hex": "1805c0060013000001a28b992800000000070600414800000078",
+  "decoded": {
+   "kind": "command",
+   "seq": 6,
+   "utcMs": 1797638400000,
+   "commandId": 7,
+   "opcode": 6,
+   "channel": 0,
+   "value": 12.5,
+   "durationS": 120
+  }
+ },
+ {
+  "name": "cmd-clear-override",
+  "hex": "1805c007000d000001a28b992800000000080700",
+  "decoded": {
+   "kind": "command",
+   "seq": 7,
+   "utcMs": 1797638400000,
+   "commandId": 8,
+   "opcode": 7,
+   "channel": 0
+  }
+ },
+ {
+  "name": "hk-live",
+  "hex": "0801c00a008a000001a28b992be800010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 10,
+   "utcMs": 1797638401000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-playback",
+  "hex": "0801c00b008a000001a28b992fd00101000001c200000142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc000000201000000000001000702000c0003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 11,
+   "utcMs": 1797638402000,
+   "playback": true,
+   "mode": 1,
+   "missionElapsedS": 450,
+   "contact": 0,
+   "sun": 0,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 12,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-no-sample",
+  "hex": "0801c00c008a000001a28b9933b800010000012c0102017fc0000042a0000042a00000020200000000787fc000004070000040700000020200000000787fc000007fc000007fc00000000002000000007fc000007fc000007fc00000000002000000007fc000004020000040200000020100000000787fc000003fc000003fc00000020301000017700100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 12,
+   "utcMs": 1797638403000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": null,
+     "simulated": 80,
+     "effective": 80,
+     "source": 2,
+     "policy": 2,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 3.75,
+     "effective": 3.75,
+     "source": 2,
+     "policy": 2,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": null,
+     "effective": null,
+     "source": 0,
+     "policy": 0,
+     "quality": 2,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": null,
+     "effective": null,
+     "source": 0,
+     "policy": 0,
+     "quality": 2,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 3,
+     "quality": 1,
+     "sampleAgeMs": 6000
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-seq-16383",
+  "hex": "0801ffff008a000001a28b9937a000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 16383,
+   "utcMs": 1797638404000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-seq-0-after-wrap",
+  "hex": "0801c000008a000001a28b993b8800010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 0,
+   "utcMs": 1797638405000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "att-physical",
+  "hex": "0803c014001e000001a28b992cb00000000000000000003f3504f33f3504f3010000000028",
+  "decoded": {
+   "kind": "attitude",
+   "seq": 20,
+   "utcMs": 1797638401200,
+   "playback": false,
+   "q": [
+    0,
+    0,
+    0.7071067690849304,
+    0.7071067690849304
+   ],
+   "source": 1,
+   "quality": 0,
+   "sampleAgeMs": 40
+  }
+ },
+ {
+  "name": "att-simulated",
+  "hex": "0803c015001e000001a28b992d78000000000000000000000000003f800000020000000000",
+  "decoded": {
+   "kind": "attitude",
+   "seq": 21,
+   "utcMs": 1797638401400,
+   "playback": false,
+   "q": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "source": 2,
+   "quality": 0,
+   "sampleAgeMs": 0
+  }
+ },
+ {
+  "name": "ver-accepted",
+  "hex": "0809c01e000e000001a28b99280a00000000020100",
+  "decoded": {
+   "kind": "verification",
+   "seq": 30,
+   "utcMs": 1797638400010,
+   "playback": false,
+   "commandId": 2,
+   "stage": 1,
+   "reason": 0,
+   "payload": {
+    "type": "none"
+   }
+  }
+ },
+ {
+  "name": "ver-completed-set-mode",
+  "hex": "0809c01f000e000001a28b99281400000000020200",
+  "decoded": {
+   "kind": "verification",
+   "seq": 31,
+   "utcMs": 1797638400020,
+   "playback": false,
+   "commandId": 2,
+   "stage": 2,
+   "reason": 0,
+   "payload": {
+    "type": "none"
+   }
+  }
+ },
+ {
+  "name": "ver-rejected-no-contact",
+  "hex": "0809c020000e000001a28b99281e00000000040304",
+  "decoded": {
+   "kind": "verification",
+   "seq": 32,
+   "utcMs": 1797638400030,
+   "playback": false,
+   "commandId": 4,
+   "stage": 3,
+   "reason": 4,
+   "payload": {
+    "type": "none"
+   }
+  }
+ },
+ {
+  "name": "ver-rejected-wrong-mode",
+  "hex": "0809c021000e000001a28b99282800000000040303",
+  "decoded": {
+   "kind": "verification",
+   "seq": 33,
+   "utcMs": 1797638400040,
+   "playback": false,
+   "commandId": 4,
+   "stage": 3,
+   "reason": 3,
+   "payload": {
+    "type": "none"
+   }
+  }
+ },
+ {
+  "name": "ver-completed-capture",
+  "hex": "0809c0220010000001a28b992832000000000402000007",
+  "decoded": {
+   "kind": "verification",
+   "seq": 34,
+   "utcMs": 1797638400050,
+   "playback": false,
+   "commandId": 4,
+   "stage": 2,
+   "reason": 0,
+   "payload": {
+    "type": "capture",
+    "imageId": 7
+   }
+  }
+ },
+ {
+  "name": "ver-completed-list-images",
+  "hex": "0809c0230033000001a28b99283c0000000005020002000700000bb8deadbeef000001a28ba24fc000080000100001020304000001a28ba3d660",
+  "decoded": {
+   "kind": "verification",
+   "seq": 35,
+   "utcMs": 1797638400060,
+   "playback": false,
+   "commandId": 5,
+   "stage": 2,
+   "reason": 0,
+   "payload": {
+    "type": "list",
+    "images": [
+     {
+      "imageId": 7,
+      "length": 3000,
+      "crc32": 3735928559,
+      "capturedUtcMs": 1797639000000
+     },
+     {
+      "imageId": 8,
+      "length": 4096,
+      "crc32": 16909060,
+      "capturedUtcMs": 1797639100000
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "ver-completed-list-images-empty",
+  "hex": "0809c024000f000001a28b9928460000000005020000",
+  "decoded": {
+   "kind": "verification",
+   "seq": 36,
+   "utcMs": 1797638400070,
+   "playback": false,
+   "commandId": 5,
+   "stage": 2,
+   "reason": 0,
+   "payload": {
+    "type": "list",
+    "images": []
+   }
+  }
+ },
+ {
+  "name": "ver-completed-get-image",
+  "hex": "0809c0250012000001a28b9928500000000006020000070002",
+  "decoded": {
+   "kind": "verification",
+   "seq": 37,
+   "utcMs": 1797638400080,
+   "playback": false,
+   "commandId": 6,
+   "stage": 2,
+   "reason": 0,
+   "payload": {
+    "type": "getImage",
+    "imageId": 7,
+    "chunkCount": 2
+   }
+  }
+ },
+ {
+  "name": "ver-duplicate-replay",
+  "hex": "0809c026000e000001a28b99285a00000000020205",
+  "decoded": {
+   "kind": "verification",
+   "seq": 38,
+   "utcMs": 1797638400090,
+   "playback": false,
+   "commandId": 2,
+   "stage": 2,
+   "reason": 5,
+   "payload": {
+    "type": "none"
+   }
+  }
+ },
+ {
+  "name": "img-chunk-0",
+  "hex": "0808c028001a000001a28b99286400000700000002000000089e5a18e4ffd8ffe0",
+  "decoded": {
+   "kind": "imageChunk",
+   "seq": 40,
+   "utcMs": 1797638400100,
+   "playback": false,
+   "imageId": 7,
+   "chunkIndex": 0,
+   "chunkCount": 2,
+   "totalLength": 8,
+   "crc32": 2656704740,
+   "dataHex": "ffd8ffe0"
+  }
+ },
+ {
+  "name": "img-chunk-1",
+  "hex": "0808c029001a000001a28b99286e00000700010002000000089e5a18e400104a46",
+  "decoded": {
+   "kind": "imageChunk",
+   "seq": 41,
+   "utcMs": 1797638400110,
+   "playback": false,
+   "imageId": 7,
+   "chunkIndex": 1,
+   "chunkCount": 2,
+   "totalLength": 8,
+   "crc32": 2656704740,
+   "dataHex": "00104a46"
+  }
+ },
+ {
+  "name": "invalid-truncated-header",
+  "hex": "0801c03200",
+  "decoded": {
+   "error": "truncated"
+  }
+ },
+ {
+  "name": "invalid-truncated-body",
+  "hex": "0801c032008a000001a28b99280000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc000000201000000",
+  "decoded": {
+   "error": "bad-length"
+  }
+ },
+ {
+  "name": "invalid-length-field",
+  "hex": "0801c032008d000001a28b99280000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "error": "bad-length"
+  }
+ },
+ {
+  "name": "invalid-version-1",
+  "hex": "2801c032008a000001a28b99280000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "error": "bad-version"
+  }
+ },
+ {
+  "name": "invalid-no-secondary-header",
+  "hex": "0001c032008a000001a28b99280000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "error": "no-secondary-header"
+  }
+ },
+ {
+  "name": "invalid-unknown-apid-42",
+  "hex": "082ac032008a000001a28b99280000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000000100070200000003",
+  "decoded": {
+   "error": "unknown-apid"
+  }
+ },
+ {
+  "name": "invalid-short-application-data",
+  "hex": "0801c0320013000001a28b99280000010000012c01020142a300",
+  "decoded": {
+   "error": "short-data"
+  }
+ },
+ {
+  "name": "invalid-empty",
+  "hex": "",
+  "decoded": {
+   "error": "truncated"
+  }
+ },
+ {
+  "name": "sens-physical",
+  "hex": "0802c03c003d000001a28b992be800463b8200447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c228000001000000b4",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 60,
+   "utcMs": 1797638401000,
+   "playback": false,
+   "lightLux": 12000.5,
+   "pressureHpa": 1013.25,
+   "proximityCm": 5,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 1,
+   "sampleAgeMs": 180
+  }
+ },
+ {
+  "name": "sens-simulated",
+  "hex": "0802c03d003d000001a28b992fd0003f000000447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c22800000200000000",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 61,
+   "utcMs": 1797638402000,
+   "playback": false,
+   "lightLux": 0.5,
+   "pressureHpa": 1013.25,
+   "proximityCm": 5,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 2,
+   "sampleAgeMs": 0
+  }
+ },
+ {
+  "name": "sens-playback",
+  "hex": "0802c03e003d000001a28b9933b801463b8200447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c228000001000000b4",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 62,
+   "utcMs": 1797638403000,
+   "playback": true,
+   "lightLux": 12000.5,
+   "pressureHpa": 1013.25,
+   "proximityCm": 5,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 1,
+   "sampleAgeMs": 180
+  }
+ },
+ {
+  "name": "sens-no-sample",
+  "hex": "0802c03f003d000001a28b9937a0007fc000007fc000007fc000007fc000007fc000007fc000007fc000007fc000007fc000007fc000007fc000007fc000000100000000",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 63,
+   "utcMs": 1797638404000,
+   "playback": false,
+   "lightLux": null,
+   "pressureHpa": null,
+   "proximityCm": null,
+   "accel": [
+    null,
+    null,
+    null
+   ],
+   "gyro": [
+    null,
+    null,
+    null
+   ],
+   "mag": [
+    null,
+    null,
+    null
+   ],
+   "source": 1,
+   "sampleAgeMs": 0
+  }
+ },
+ {
+  "name": "sens-seq-16383",
+  "hex": "0802ffff003d000001a28b993b8800463b8200447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c228000001000000b4",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 16383,
+   "utcMs": 1797638405000,
+   "playback": false,
+   "lightLux": 12000.5,
+   "pressureHpa": 1013.25,
+   "proximityCm": 5,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 1,
+   "sampleAgeMs": 180
+  }
+ },
+ {
+  "name": "invalid-short-sensors",
+  "hex": "0802c0400035000001a28b99280000463b8200447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c2",
+  "decoded": {
+   "error": "short-data"
+  }
+ },
+ {
+  "name": "hk-sun-sunlit",
+  "hex": "0801c046009d000001a28b993f7000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000004040000047fa000047fa0000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 70,
+   "utcMs": 1797638406000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": 3,
+     "simulated": 128000,
+     "effective": 128000,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-sun-eclipse",
+  "hex": "0801c047009d000001a28b99435800010000012c01000142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000000000000000000000020100000000007fc000003fc000003fc0000002010000000000404000000000000000000000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 71,
+   "utcMs": 1797638407000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 0,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 0,
+     "effective": 0,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": 3,
+     "simulated": 0,
+     "effective": 0,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-sun-override",
+  "hex": "0801c048009d000001a28b99474000010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000004040000047fa0000459c4000020300000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 72,
+   "utcMs": 1797638408000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": 3,
+     "simulated": 128000,
+     "effective": 5000,
+     "source": 2,
+     "policy": 3,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "hk-sun-no-phone-light",
+  "hex": "0801c049009d000001a28b994b2800010000012c01020142a3000042a0800042a3000001000000000078407800004070000040780000010000000000783f0000003e8000003f0000000100000000007841dc000041c8000041dc0000010000000000787fc000004020000040200000020100000000007fc000003fc000003fc00000020100000000007fc0000047fa000047fa0000020100000000000100070200000003",
+  "decoded": {
+   "kind": "housekeeping",
+   "seq": 73,
+   "utcMs": 1797638409000,
+   "playback": false,
+   "mode": 1,
+   "missionElapsedS": 300,
+   "contact": 1,
+   "sun": 2,
+   "linkMode": 1,
+   "channels": [
+    {
+     "physical": 81.5,
+     "simulated": 80.25,
+     "effective": 81.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 3.875,
+     "simulated": 3.75,
+     "effective": 3.875,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 0.5,
+     "simulated": 0.25,
+     "effective": 0.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": 27.5,
+     "simulated": 25,
+     "effective": 27.5,
+     "source": 1,
+     "policy": 0,
+     "quality": 0,
+     "sampleAgeMs": 120
+    },
+    {
+     "physical": null,
+     "simulated": 2.5,
+     "effective": 2.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 1.5,
+     "effective": 1.5,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    },
+    {
+     "physical": null,
+     "simulated": 128000,
+     "effective": 128000,
+     "source": 2,
+     "policy": 1,
+     "quality": 0,
+     "sampleAgeMs": 0
+    }
+   ],
+   "imageCount": 1,
+   "lastImageId": 7,
+   "captureState": 2,
+   "recorderDepth": 0,
+   "bootCount": 3
+  }
+ },
+ {
+  "name": "gps-sim-only",
+  "hex": "080ac0500034000001a28b994f100041280000c32a400043ff400040f0000004020c084206000040a000003f0000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 80,
+   "utcMs": 1797638410000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null
+  }
+ },
+ {
+  "name": "gps-real-sent",
+  "hex": "080ac0510034000001a28b9952f80041280000c32a400043ff400040f0000004030c084206000040a000003f0000003fa000004020000041f00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 81,
+   "utcMs": 1797638411000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": true,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": 1.25,
+   "realLonDeg": 2.5,
+   "realAltM": 30
+  }
+ },
+ {
+  "name": "gps-no-fix",
+  "hex": "080ac0520034000001a28b9956e00041280000c32a400043ff400040f0000002030500420600007fc000007fc000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 82,
+   "utcMs": 1797638412000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 2,
+   "realSent": true,
+   "receiverEnabled": true,
+   "satsInView": 5,
+   "satsUsed": 0,
+   "meanCn0DbHz": 33.5,
+   "hAccM": null,
+   "fixAgeS": null,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null
+  }
+ },
+ {
+  "name": "gps-permission-denied",
+  "hex": "080ac0530034000001a28b995ac80041280000c32a400043ff400040f00000010200007fc000007fc000007fc000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 83,
+   "utcMs": 1797638413000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 1,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 0,
+   "satsUsed": 0,
+   "meanCn0DbHz": null,
+   "hAccM": null,
+   "fixAgeS": null,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null
+  }
+ },
+ {
+  "name": "gps-off-no-sim",
+  "hex": "080ac0540034000001a28b995eb0007fc000007fc000007fc000007fc00000000000007fc000007fc000007fc000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 84,
+   "utcMs": 1797638414000,
+   "playback": false,
+   "simLatDeg": null,
+   "simLonDeg": null,
+   "simAltKm": null,
+   "simSpeedKmS": null,
+   "receiverState": 0,
+   "realSent": false,
+   "receiverEnabled": false,
+   "satsInView": 0,
+   "satsUsed": 0,
+   "meanCn0DbHz": null,
+   "hAccM": null,
+   "fixAgeS": null,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null
+  }
+ },
+ {
+  "name": "gps-net-position",
+  "hex": "080ac0570049000001a28b9966800041280000c32a400043ff400040f0000004020c084206000040a000003f0000007fc000007fc000007fc000000241c8000040e000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 87,
+   "utcMs": 1797638416000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null,
+   "netState": 2,
+   "netAccM": 25,
+   "netAgeS": 7,
+   "netLatDeg": null,
+   "netLonDeg": null,
+   "netAltM": null
+  }
+ },
+ {
+  "name": "gps-net-position-real",
+  "hex": "080ac0580049000001a28b996a680041280000c32a400043ff400040f0000004030c084206000040a000003f0000003fa000004020000041f000000241c8000040e000003f0000003f40000041400000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 88,
+   "utcMs": 1797638417000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": true,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": 1.25,
+   "realLonDeg": 2.5,
+   "realAltM": 30,
+   "netState": 2,
+   "netAccM": 25,
+   "netAgeS": 7,
+   "netLatDeg": 0.5,
+   "netLonDeg": 0.75,
+   "netAltM": 12
+  }
+ },
+ {
+  "name": "gps-net-no-position",
+  "hex": "080ac0590049000001a28b996e500041280000c32a400043ff400040f0000002020500420600007fc000007fc000007fc000007fc000007fc00000017fc000007fc000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 89,
+   "utcMs": 1797638418000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 2,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 5,
+   "satsUsed": 0,
+   "meanCn0DbHz": 33.5,
+   "hAccM": null,
+   "fixAgeS": null,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null,
+   "netState": 1,
+   "netAccM": null,
+   "netAgeS": null,
+   "netLatDeg": null,
+   "netLonDeg": null,
+   "netAltM": null
+  }
+ },
+ {
+  "name": "gps-playback",
+  "hex": "080ac0550034000001a28b9962980141280000c32a400043ff400040f0000004020c084206000040a000003f0000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 85,
+   "utcMs": 1797638415000,
+   "playback": true,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null
+  }
+ },
+ {
+  "name": "cmd-set-gps-off",
+  "hex": "1805c008000e000001a28b99280000000009080000",
+  "decoded": {
+   "kind": "command",
+   "seq": 8,
+   "utcMs": 1797638400000,
+   "commandId": 9,
+   "opcode": 8,
+   "gpsReceiver": false,
+   "gpsReal": false
+  }
+ },
+ {
+  "name": "cmd-set-gps-real",
+  "hex": "1805c009000e000001a28b9928000000000a080101",
+  "decoded": {
+   "kind": "command",
+   "seq": 9,
+   "utcMs": 1797638400000,
+   "commandId": 10,
+   "opcode": 8,
+   "gpsReceiver": true,
+   "gpsReal": true
+  }
+ },
+ {
+  "name": "invalid-short-gps",
+  "hex": "080ac056002c000001a28b9928000041280000c32a400043ff400040f0000004020c084206000040a000003f0000007fc00000",
+  "decoded": {
+   "error": "short-data"
+  }
+ }
+]

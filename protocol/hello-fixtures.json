@@ -1,0 +1,17 @@
+[
+ {
+  "name": "hello-phone-nexus-5",
+  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"phone\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":true},\"device\":{\"manufacturer\":\"LGE\",\"model\":\"Nexus 5\"}}",
+  "device": { "manufacturer": "LGE", "model": "Nexus 5" }
+ },
+ {
+  "name": "hello-sim",
+  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"sim\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":false},\"device\":{\"manufacturer\":\"KLSAT\",\"model\":\"Simulator\"}}",
+  "device": { "manufacturer": "KLSAT", "model": "Simulator" }
+ },
+ {
+  "name": "hello-old-flight-no-device",
+  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"phone\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":true}}",
+  "device": null
+ }
+]

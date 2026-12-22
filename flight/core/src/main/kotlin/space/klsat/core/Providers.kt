@@ -1,0 +1,150 @@
+package space.klsat.core
+
+/** Time source. Both values are read by the core; tests supply a fake. */
+interface FlightClock {
+    /** Monotonic milliseconds (never jumps with wall-clock changes). */
+    fun monoMs(): Long
+    /** UTC Unix epoch milliseconds. */
+    fun utcMs(): Long
+}
+
+/** Real clock for JVM and Android (System.nanoTime based). */
+class SystemFlightClock : FlightClock {
+    override fun monoMs(): Long = System.nanoTime() / 1_000_000L
+    override fun utcMs(): Long = System.currentTimeMillis()
+}
+
+/**
+ * One reading of the phone battery. Any field may be null when the sensor is missing.
+ * [sampleMonoMs] is the [FlightClock.monoMs] time the values were measured (not the time of polling),
+ * so the core can compute age. The core keeps the last non-null value per field.
+ */
+data class BatterySample(
+    val levelPct: Float?, val volts: Float?, val amps: Float?, val tempC: Float?, val sampleMonoMs: Long,
+)
+
+/** Physical battery. The simulator passes null for the provider. Amps: positive = charging. */
+interface BatteryProvider {
+    /** Latest sample, or null if none yet. Called every tick; must not block. May repeat an old sample. */
+    fun sample(): BatterySample?
+}
+
+/** Body-to-bench quaternion (unit), measured at [sampleMonoMs]. */
+data class AttitudeSample(val qx: Float, val qy: Float, val qz: Float, val qw: Float, val sampleMonoMs: Long)
+
+interface AttitudeProvider {
+    /** Latest attitude, or null if no sensor. Must not block. */
+    fun sample(): AttitudeSample?
+}
+
+/**
+ * One reading of the phone's environment sensors. Any field may be null when that sensor is absent or has not reported.
+ * Vectors are phone-frame x, y, z: accel m/s^2, gyro rad/s, mag microtesla. [oldestMonoMs] is the
+ * [FlightClock.monoMs] time of the oldest field that has a value (null when no field has one).
+ */
+data class SensorsSample(
+    val lightLux: Float?, val pressureHpa: Float?, val proximityCm: Float?,
+    val accel: FloatArray?, val gyro: FloatArray?, val mag: FloatArray?,
+    val oldestMonoMs: Long?,
+)
+
+interface SensorsProvider {
+    /** Latest values, or null if no sensor. Must not block. */
+    fun sample(): SensorsSample?
+}
+
+/** Receiver state in the GPS packet: 0 off, 1 permission denied, 2 no fix, 3 2D fix, 4 3D fix. */
+object GpsState { const val OFF = 0; const val PERMISSION_DENIED = 1; const val NO_FIX = 2; const val FIX_2D = 3; const val FIX_3D = 4 }
+
+/**
+ * One reading of a GNSS receiver. Fields are null when the receiver has nothing to report (no fix yet, no satellites tracked).
+ * [fixAgeMs] is the age of the last fix at the time of the call, null if there never was one. The coordinates are those
+ * of the last fix and are kept after the fix is lost; [state] says whether it is current.
+ */
+data class GpsSample(
+    val state: Int, val satsInView: Int, val satsUsed: Int,
+    val meanCn0DbHz: Float?, val hAccM: Float?, val fixAgeMs: Long?,
+    val latDeg: Double?, val lonDeg: Double?, val altM: Double?,
+)
+
+interface GpsProvider {
+    /** Latest reading, or null if the receiver is absent. Must not block. */
+    fun sample(): GpsSample?
+    /** Switch the receiver on or off. Must not block, may be called often with the same value, and must never throw. */
+    fun setActive(active: Boolean)
+}
+
+/** Network (Wi-Fi) position state in the GPS packet: 0 off, 1 no position, 2 position, 3 permission denied, 4 unavailable. */
+object NetPosState { const val OFF = 0; const val NO_POSITION = 1; const val POSITION = 2; const val PERMISSION_DENIED = 3; const val UNAVAILABLE = 4 }
+
+/**
+ * One reading of the phone network position (Wi-Fi positioning, not the GPS receiver). [ageMs] is the age of the position at
+ * the time of the call. The coordinates are real; the core publishes them only while the real-coordinates switch is on and
+ * [state] is POSITION.
+ */
+data class NetPosSample(
+    val state: Int, val accM: Float?, val ageMs: Long?,
+    val latDeg: Double?, val lonDeg: Double?, val altM: Double?,
+)
+
+interface NetPosProvider {
+    /** Latest reading, or null if the provider is absent. Must not block. */
+    fun sample(): NetPosSample?
+    /** Switch the provider on or off. Must not block, may be called often with the same value, and must never throw. */
+    fun setActive(active: Boolean)
+}
+
+sealed class CaptureResult {
+    class Success(val jpeg: ByteArray) : CaptureResult()
+    class Failure(val message: String) : CaptureResult()
+}
+
+interface CameraProvider {
+    /**
+     * Start one picture and return at once; never block the caller. When finished, call [callback] exactly once
+     * with the JPEG bytes or a Failure, from any thread. Never throws. If the callback never comes the core times out.
+     */
+    fun capture(callback: (CaptureResult) -> Unit)
+}
+
+data class ImageInfo(val id: Int, val length: Long, val crc32: Long, val capturedUtcMs: Long)
+
+interface ImageStore {
+    /** Store [jpeg] and return its new image id (1..65535, never reused, 0 is reserved). */
+    fun save(jpeg: ByteArray, capturedUtcMs: Long): Int
+    /** All stored images, ascending id. */
+    fun list(): List<ImageInfo>
+    /** Image bytes, or null if unknown. */
+    fun load(id: Int): ByteArray?
+}
+
+/** Small persistent string store (recent command ids and boot count live here). Writes must be durable on return. */
+interface KeyValueStore {
+    fun getString(key: String): String?
+    fun putString(key: String, value: String)
+}
+
+/** Where the core sends output. Implementations drop silently when the link is down. */
+interface FlightSink {
+    /** Bytes queued for the ground and not yet written out. */
+    fun backlog(): Long = 0
+    fun sendText(json: String)
+    fun sendBinary(packet: ByteArray)
+}
+
+/** In-memory implementations, used by tests and the simulator. */
+class MemoryKeyValueStore : KeyValueStore {
+    private val m = HashMap<String, String>()
+    @Synchronized override fun getString(key: String) = m[key]
+    @Synchronized override fun putString(key: String, value: String) { m[key] = value }
+}
+
+class MemoryImageStore : ImageStore {
+    private val images = java.util.TreeMap<Int, Pair<ByteArray, Long>>()
+    private var nextId = 1
+    @Synchronized override fun save(jpeg: ByteArray, capturedUtcMs: Long): Int {
+        val id = nextId++; images[id] = jpeg to capturedUtcMs; return id
+    }
+    @Synchronized override fun list() = images.map { (id, v) -> ImageInfo(id, v.first.size.toLong(), Crc.crc32(v.first), v.second) }
+    @Synchronized override fun load(id: Int) = images[id]?.first
+}

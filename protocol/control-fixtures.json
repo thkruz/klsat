@@ -1,0 +1,7 @@
+[
+ { "name": "contact-request", "from": "flight", "text": "{\"type\":\"contact_request\",\"missionId\":\"m-20261222-01\"}" },
+ { "name": "contact-instruction-hold", "from": "ground", "text": "{\"type\":\"contact_instruction\",\"action\":\"HOLD\",\"holdS\":300}" },
+ { "name": "contact-instruction-release", "from": "ground", "text": "{\"type\":\"contact_instruction\",\"action\":\"RELEASE\"}" },
+ { "name": "sleep-notice", "from": "flight", "text": "{\"type\":\"sleep_notice\",\"reason\":\"released\",\"radioOff\":true,\"wakeInS\":1200}" },
+ { "name": "sleep-notice-no-next-contact", "from": "flight", "text": "{\"type\":\"sleep_notice\",\"reason\":\"los\",\"radioOff\":false}" }
+]
