@@ -1,6 +1,6 @@
 {
   "protocol": 2,
-  "helloOptional": {"device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}},
+  "helloOptional": {"device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}, "craft": {"id": "string, at most 64 characters", "name": "string, at most 64 characters", "attitudeReference": "inertial or bench"}},
   "controlMessages": {
     "note": "JSON text messages; see PROTOCOL.md, Control messages. No protocol version change.",
     "toGround": ["hello", "schedule_ack", "contact_request", "sleep_notice"],
@@ -14,7 +14,8 @@
     "5": {"name": "Command", "type": "TC", "rateHz": null},
     "8": {"name": "Image chunk", "type": "TM", "rateHz": null},
     "9": {"name": "Verification", "type": "TM", "rateHz": null},
-    "10": {"name": "GPS", "type": "TM", "rateHz": 0.2}
+    "10": {"name": "GPS", "type": "TM", "rateHz": 0.2},
+    "11": {"name": "Craft status", "type": "TM", "rateHz": 1}
   },
   "channels": [
     {"index": 0, "id": "BATT_SOC", "unit": "%", "group": "EPS", "part": "eps", "yellowLow": 30, "redLow": 15, "yellowHigh": null, "redHigh": null},
@@ -72,6 +73,20 @@
     "sensorRecorderFrames": 600,
     "historyPointsPerChannel": 86400
   },
+  "craftChannels": [
+    {"order": 0, "id": "WHEEL_X", "unit": "rpm", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "reaction wheel speed, body x", "since": "apid11"},
+    {"order": 1, "id": "WHEEL_Y", "unit": "rpm", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "reaction wheel speed, body y", "since": "apid11"},
+    {"order": 2, "id": "WHEEL_Z", "unit": "rpm", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "reaction wheel speed, body z", "since": "apid11"},
+    {"order": 3, "id": "MTQ_X", "unit": "A m^2", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "magnetorquer dipole, body x", "since": "apid11"},
+    {"order": 4, "id": "MTQ_Y", "unit": "A m^2", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "magnetorquer dipole, body y", "since": "apid11"},
+    {"order": 5, "id": "MTQ_Z", "unit": "A m^2", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "magnetorquer dipole, body z", "since": "apid11"},
+    {"order": 6, "id": "PANEL_PX", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face +X", "since": "apid11"},
+    {"order": 7, "id": "PANEL_NX", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -X", "since": "apid11"},
+    {"order": 8, "id": "PANEL_PY", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face +Y", "since": "apid11"},
+    {"order": 9, "id": "PANEL_NY", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -Y", "since": "apid11"},
+    {"order": 10, "id": "PANEL_PZ", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face +Z", "since": "apid11"},
+    {"order": 11, "id": "PANEL_NZ", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -Z", "since": "apid11"}
+  ],
   "gpsChannels": [
     {"order": 0, "id": "GPS_SIM_LAT", "unit": "deg", "group": "GPS", "part": "orbit", "capability": null, "kind": "modeled", "note": "simulated sub-satellite latitude (from the schedule track)", "since": "apid10"},
     {"order": 1, "id": "GPS_SIM_LON", "unit": "deg", "group": "GPS", "part": "orbit", "capability": null, "kind": "modeled", "note": "simulated sub-satellite longitude", "since": "apid10"},
@@ -130,7 +145,13 @@
       {"id":"SENS_MAG_Y","off":40,"t":"f32","path":"mag.1","unit":"uT","lim":"SENS_MAG_Y","desc":"Magnetometer y, phone frame."},
       {"id":"SENS_MAG_Z","off":44,"t":"f32","path":"mag.2","unit":"uT","lim":"SENS_MAG_Z","desc":"Magnetometer z, phone frame."},
       {"id":"source","off":48,"t":"u8","path":"source","enum":"source","desc":"Source of the whole packet: 1 physical (phone sensors), 2 simulated (desktop simulator)."},
-      {"id":"sampleAgeMs","off":49,"t":"u32","path":"sampleAgeMs","unit":"ms","desc":"Age of the oldest field that has a sample; 0 when no field has one."}
+      {"id":"sampleAgeMs","off":49,"t":"u32","path":"sampleAgeMs","unit":"ms","desc":"Age of the oldest field that has a sample; 0 when no field has one."},
+      {"id":"source.light","off":53,"t":"u8","path":"fieldSources.0","enum":"source","optional":"fieldSources","desc":"Source of the light reading. In a packet with this block, source is 1 only when every fitted sensor is physical."},
+      {"id":"source.pressure","off":54,"t":"u8","path":"fieldSources.1","enum":"source","optional":"fieldSources","desc":"Source of the pressure reading. In a packet with this block, source is 1 only when every fitted sensor is physical."},
+      {"id":"source.proximity","off":55,"t":"u8","path":"fieldSources.2","enum":"source","optional":"fieldSources","desc":"Source of the proximity reading. In a packet with this block, source is 1 only when every fitted sensor is physical."},
+      {"id":"source.accel","off":56,"t":"u8","path":"fieldSources.3","enum":"source","optional":"fieldSources","desc":"Source of the accel reading. In a packet with this block, source is 1 only when every fitted sensor is physical."},
+      {"id":"source.gyro","off":57,"t":"u8","path":"fieldSources.4","enum":"source","optional":"fieldSources","desc":"Source of the gyro reading. In a packet with this block, source is 1 only when every fitted sensor is physical."},
+      {"id":"source.mag","off":58,"t":"u8","path":"fieldSources.5","enum":"source","optional":"fieldSources","desc":"Source of the mag reading. In a packet with this block, source is 1 only when every fitted sensor is physical."}
     ]},
     "3": {"description": "Attitude: orientation of the craft body relative to the bench reference, five times a second. Bench-relative, not orbital attitude.", "items": [
       {"id":"qx","off":0,"t":"f32","path":"q.0","desc":"Quaternion component x (body to bench reference, unit quaternion)."},
@@ -166,6 +187,7 @@
       {"id":"GPS_FIX","off":16,"t":"u8","path":"receiverState","enum":"gpsState","desc":"State of the phone GPS receiver: off, permission denied, no fix, 2D fix or 3D fix."},
       {"id":"realSent","off":17,"t":"u8","bit":0,"path":"realSent","desc":"Flag bit 0: the real-coordinates switch is on (set by SET_GPS). When off, the real position fields are NaN."},
       {"id":"receiverEnabled","off":17,"t":"u8","bit":1,"path":"receiverEnabled","desc":"Flag bit 1: the receiver switch is on (set by SET_GPS)."},
+      {"id":"receiverSimulated","off":17,"t":"u8","bit":2,"path":"receiverSimulated","desc":"Flag bit 2: the receiver itself is simulated."},
       {"id":"GPS_SATS_VIEW","off":18,"t":"u8","path":"satsInView","lim":"GPS_SATS_VIEW","desc":"Satellites in view of the phone receiver."},
       {"id":"GPS_SATS_USED","off":19,"t":"u8","path":"satsUsed","lim":"GPS_SATS_USED","desc":"Satellites used in the fix."},
       {"id":"GPS_CN0","off":20,"t":"f32","path":"meanCn0DbHz","unit":"dB-Hz","lim":"GPS_CN0","desc":"Mean carrier-to-noise density of the satellites used. NaN without a fix."},
@@ -180,6 +202,21 @@
       {"id":"netLatDeg","off":53,"t":"f32","path":"netLatDeg","unit":"deg","optional":"net","desc":"Network position latitude. NaN unless the real-coordinates switch is on and the state is POSITION."},
       {"id":"netLonDeg","off":57,"t":"f32","path":"netLonDeg","unit":"deg","optional":"net","desc":"Network position longitude, same rule."},
       {"id":"netAltM","off":61,"t":"f32","path":"netAltM","unit":"m","optional":"net","desc":"Network position altitude, same rule."}
+    ]},
+    "11": {"description": "Craft status: reaction wheels, magnetorquers and solar panels of a craft that models them. Once a second while the link is live; not recorded during loss of signal.", "items": [
+      {"id":"WHEEL_X","off":0,"t":"f32","path":"wheelRpm.0","unit":"rpm","desc":"Reaction wheel speed, body x. Positive turns about the positive axis."},
+      {"id":"WHEEL_Y","off":4,"t":"f32","path":"wheelRpm.1","unit":"rpm","desc":"Reaction wheel speed, body y. Positive turns about the positive axis."},
+      {"id":"WHEEL_Z","off":8,"t":"f32","path":"wheelRpm.2","unit":"rpm","desc":"Reaction wheel speed, body z. Positive turns about the positive axis."},
+      {"id":"MTQ_X","off":12,"t":"f32","path":"dipoleAm2.0","unit":"A m^2","desc":"Magnetorquer dipole, body x."},
+      {"id":"MTQ_Y","off":16,"t":"f32","path":"dipoleAm2.1","unit":"A m^2","desc":"Magnetorquer dipole, body y."},
+      {"id":"MTQ_Z","off":20,"t":"f32","path":"dipoleAm2.2","unit":"A m^2","desc":"Magnetorquer dipole, body z."},
+      {"id":"PANEL_PX","off":24,"t":"f32","path":"panelW.0","unit":"W","desc":"Power the solar panel on face +X can give."},
+      {"id":"PANEL_NX","off":28,"t":"f32","path":"panelW.1","unit":"W","desc":"Power the solar panel on face -X can give."},
+      {"id":"PANEL_PY","off":32,"t":"f32","path":"panelW.2","unit":"W","desc":"Power the solar panel on face +Y can give."},
+      {"id":"PANEL_NY","off":36,"t":"f32","path":"panelW.3","unit":"W","desc":"Power the solar panel on face -Y can give."},
+      {"id":"PANEL_PZ","off":40,"t":"f32","path":"panelW.4","unit":"W","desc":"Power the solar panel on face +Z can give."},
+      {"id":"PANEL_NZ","off":44,"t":"f32","path":"panelW.5","unit":"W","desc":"Power the solar panel on face -Z can give."},
+      {"id":"source","off":48,"t":"u8","path":"source","enum":"source","desc":"Source of the whole packet: 1 physical, 2 simulated."}
     ]}
   }
 }

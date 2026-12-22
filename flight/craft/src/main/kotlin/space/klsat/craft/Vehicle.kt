@@ -1,0 +1,176 @@
+package space.klsat.craft
+
+import space.klsat.core.AttitudeProvider
+import space.klsat.core.SunModel
+import space.klsat.core.VehicleModel
+import space.klsat.core.VehicleStatus
+import kotlin.math.PI
+import kotlin.math.abs
+
+/** Body, actuators and power system of a spacecraft. Axes are body axes, and the inertia tensor is diagonal in them. */
+data class VehicleSpec(
+    val inertiaKgM2: Vec3, val residualDipoleAm2: Vec3,
+    /** One wheel per axis: rotor inertia and its limits. */
+    val wheelInertiaKgM2: Double, val wheelMaxRpm: Double, val wheelMaxTorqueNm: Double,
+    val torquerMaxDipoleAm2: Double,
+    /** Cell area on +X, -X, +Y, -Y, +Z and -Z. */
+    val panelAreaM2: List<Double>,
+    /** From sunlight on the cells to power at the bus. */
+    val panelEfficiency: Double,
+    val capacityWh: Double, val initialSocPct: Double, val chargeEfficiency: Double,
+    val loadSafeW: Double, val loadNominalW: Double,
+)
+
+/**
+ * Attitude dynamics and power, integrated together because the attitude decides what the panels give.
+ *
+ * It moves in fixed steps from [reset], so the result does not depend on how often it is asked. Disturbances are the
+ * gravity gradient and the residual magnetic dipole; there is no drag or solar pressure. With [phoneAttitude] the phone's
+ * orientation is the attitude, and the dynamics and actuators do not turn the body.
+ */
+class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, private val phoneAttitude: AttitudeProvider? = null) : VehicleModel {
+    companion object {
+        const val STEP_MS = 250L
+        /** Orbit, Sun and field are refreshed once per this many steps. */
+        private const val ENV_STEPS = 4
+        private const val MU = 398_600.4418
+        private const val AU_KM = 149_597_870.7
+        /** Sunlight at one astronomical unit, W/m^2. */
+        const val SOLAR_W_M2 = 1361.0
+        private const val BATTERY_OHM = 0.05
+
+        /** Gravity gradient torque in N m, for the position [rBody] in km from the Earth's center, in body axes. */
+        fun gravityGradient(rBody: Vec3, inertia: Vec3): Vec3 {
+            val u = rBody.unit(); val d = rBody.norm
+            return (u cross Vec3(inertia.x * u.x, inertia.y * u.y, inertia.z * u.z)) * (3 * MU / (d * d * d))
+        }
+
+        /** Panel power per face (+X, -X, +Y, -Y, +Z, -Z) for the unit vector to the Sun in body axes and sunlight in W/m^2. */
+        fun panelPower(toSunBody: Vec3, sunlightWm2: Double, areaM2: List<Double>, efficiency: Double): List<Double> {
+            val s = toSunBody; val facing = listOf(s.x, -s.x, s.y, -s.y, s.z, -s.z)
+            return facing.mapIndexed { i, c -> c.coerceAtLeast(0.0) * areaM2[i] * sunlightWm2 * efficiency }
+        }
+    }
+
+    private val spec = profile.vehicle
+    private val maxWheelMomentum = spec.wheelInertiaKgM2 * spec.wheelMaxRpm * 2 * PI / 60
+
+    /** Commanded motor torque on the wheels, N m; the body feels the opposite. Held until changed. */
+    var wheelTorqueNm = Vec3.ZERO
+        set(v) { field = v.clamp(spec.wheelMaxTorqueNm) }
+    /** Commanded magnetorquer dipole, A m^2. Held until changed. */
+    var dipoleAm2 = Vec3.ZERO
+        set(v) { field = v.clamp(spec.torquerMaxDipoleAm2) }
+
+    private var started = false
+    /** Mission time of the state. */
+    var utcMs = 0L; private set
+    /** Body to inertial. */
+    var attitude = Quat.IDENTITY; private set
+    /** Body rate in body axes, rad/s. */
+    var rate = Vec3.ZERO; private set
+    /** Wheel momentum in body axes, N m s. */
+    var wheelMomentum = Vec3.ZERO; private set
+    private var steps = 0L
+    private var socWh = 0.0
+    private var batteryW = 0.0
+    private var panels = List(6) { 0.0 }
+    private var phoneMono = 0L
+
+    private var position = Vec3.ZERO
+    private var fieldT = Vec3.ZERO
+    private var toSun = Vec3.ZERO
+    private var sunFraction = 0.0
+    private var sunlightWm2 = 0.0
+
+    override fun reset(utcMs: Long) {
+        started = true; this.utcMs = utcMs; steps = 0
+        attitude = Quat.IDENTITY; rate = profile.tumbleAxis * (profile.tumbleDegS * PI / 180); wheelMomentum = Vec3.ZERO
+        wheelTorqueNm = Vec3.ZERO; dipoleAm2 = Vec3.ZERO
+        socWh = spec.initialSocPct / 100 * spec.capacityWh; loadW = spec.loadSafeW; phoneMono = 0
+        followPhone(); refreshSurroundings(); updatePower(0.0)
+    }
+
+    override fun advanceTo(utcMs: Long, mode: Int) {
+        if (!started) reset(utcMs)
+        loadW = if (mode == 1) spec.loadNominalW else spec.loadSafeW
+        followPhone()
+        while (this.utcMs + STEP_MS <= utcMs) {
+            if (steps % ENV_STEPS == 0L) refreshSurroundings()
+            val dt = STEP_MS / 1000.0
+            if (phoneAttitude == null) turn(dt)
+            updatePower(dt)
+            steps++; this.utcMs += STEP_MS
+        }
+        updatePower(0.0)
+    }
+
+    private fun refreshSurroundings() {
+        position = orbit.at(utcMs).r; fieldT = MagneticField.inertial(position, utcMs) * 1e-9
+        val sun = Sun.position(utcMs); val d = sun - position
+        toSun = d.unit(); sunFraction = Sun.visibleFraction(position, sun)
+        sunlightWm2 = SOLAR_W_M2 * sunFraction * (AU_KM / d.norm) * (AU_KM / d.norm)
+    }
+
+    /** Take the phone's orientation, with the body rate from its last two samples. */
+    private fun followPhone() {
+        val s = phoneAttitude?.sample() ?: return
+        val q = Quat(s.qx.toDouble(), s.qy.toDouble(), s.qz.toDouble(), s.qw.toDouble())
+        if (q.norm < 0.5 || s.sampleMonoMs == phoneMono) return
+        val dt = (s.sampleMonoMs - phoneMono) / 1000.0; val now = q.unit()
+        rate = if (phoneMono == 0L || dt <= 0 || dt > 5) Vec3.ZERO else {
+            val d = attitude.conjugate() * now; val k = (if (d.w < 0) -2.0 else 2.0) / dt
+            Vec3(d.x * k, d.y * k, d.z * k)
+        }
+        attitude = now; phoneMono = s.sampleMonoMs
+    }
+
+    private class State(val q: Quat, val w: Vec3, val h: Vec3)
+
+    private fun turn(dt: Double) {
+        val i = spec.inertiaKgM2
+        // A wheel at its speed limit takes no more torque in that direction.
+        fun motor(torque: Double, h: Double) = if (abs(h) >= maxWheelMomentum && torque * h > 0) 0.0 else torque
+        val hDot = Vec3(motor(wheelTorqueNm.x, wheelMomentum.x), motor(wheelTorqueNm.y, wheelMomentum.y), motor(wheelTorqueNm.z, wheelMomentum.z))
+        val dipole = dipoleAm2 + spec.residualDipoleAm2
+        fun rates(s: State): State {
+            val toBody = s.q.conjugate()
+            val torque = gravityGradient(toBody.rotate(position), i) + (dipole cross toBody.rotate(fieldT)) - hDot -
+                (s.w cross (Vec3(i.x * s.w.x, i.y * s.w.y, i.z * s.w.z) + s.h))
+            val qd = s.q * Quat(s.w.x / 2, s.w.y / 2, s.w.z / 2, 0.0)
+            return State(qd, Vec3(torque.x / i.x, torque.y / i.y, torque.z / i.z), hDot)
+        }
+        val s = State(attitude, rate, wheelMomentum)
+        fun ahead(k: State, f: Double) = State(s.q + k.q * f, s.w + k.w * f, s.h + k.h * f)
+        val a = rates(s); val b = rates(ahead(a, dt / 2)); val c = rates(ahead(b, dt / 2)); val d = rates(ahead(c, dt))
+        attitude = (s.q + (a.q + b.q * 2.0 + c.q * 2.0 + d.q) * (dt / 6)).unit()
+        rate = s.w + (a.w + b.w * 2.0 + c.w * 2.0 + d.w) * (dt / 6)
+        wheelMomentum = (s.h + hDot * dt).clamp(maxWheelMomentum)
+    }
+
+    private fun updatePower(dt: Double) {
+        panels = panelPower(attitude.conjugate().rotate(toSun), sunlightWm2, spec.panelAreaM2, spec.panelEfficiency)
+        generationW = panels.sum()
+        val net = generationW - loadW
+        // A full battery takes no charge: the panels then give only what the loads use.
+        batteryW = if (net > 0 && socWh >= spec.capacityWh || net < 0 && socWh <= 0.0) 0.0 else net
+        socWh = (socWh + batteryW * (if (batteryW > 0) spec.chargeEfficiency else 1.0) * dt / 3600).coerceIn(0.0, spec.capacityWh)
+    }
+
+    override var generationW = 0.0; private set
+    override var loadW = 0.0; private set
+    override val socPct get() = socWh / spec.capacityWh * 100
+    private val openCircuitV get() = 3.4 + 0.8 * socPct / 100
+    override val amps get() = batteryW / openCircuitV
+    override val volts get() = openCircuitV + amps * BATTERY_OHM
+    /** The sensor looks along +Z. */
+    override val sunSensorLux get() = SunModel.SUNLIT_LX * sunFraction * attitude.conjugate().rotate(toSun).z.coerceAtLeast(0.0)
+
+    /** Magnetic field in body axes, microtesla. */
+    val fieldBodyUt get() = attitude.conjugate().rotate(fieldT) * 1e6
+
+    override fun status() = VehicleStatus(
+        wheelRpm = (wheelMomentum * (60 / (2 * PI) / spec.wheelInertiaKgM2)).floats(), dipoleAm2 = dipoleAm2.floats(),
+        panelW = panels.map { it.toFloat() },
+    )
+}

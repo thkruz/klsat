@@ -15,6 +15,7 @@ object Apid {
     const val IMAGE_CHUNK = 8
     const val VERIFICATION = 9
     const val GPS = 10
+    const val CRAFT_STATUS = 11
 }
 
 object Opcode {
@@ -75,8 +76,13 @@ sealed class Packet {
         val lightLux: Float, val pressureHpa: Float, val proximityCm: Float,
         val accel: List<Float>, val gyro: List<Float>, val mag: List<Float>,
         val source: Int, val sampleAgeMs: Long,
+        /** Source of light, pressure, proximity, accel, gyro and mag; null when the packet has no such block. */
+        val fieldSources: List<Int>? = null,
     ) : Packet() {
-        init { require(accel.size == 3 && gyro.size == 3 && mag.size == 3) { "sensors need 3-axis vectors" } }
+        init {
+            require(accel.size == 3 && gyro.size == 3 && mag.size == 3) { "sensors need 3-axis vectors" }
+            require(fieldSources == null || fieldSources.size == 6) { "sensors need 6 field sources" }
+        }
         override val apid get() = Apid.SENSORS
     }
 
@@ -93,10 +99,21 @@ sealed class Packet {
         val realLatDeg: Float, val realLonDeg: Float, val realAltM: Float,
         /** Trailing network (Wi-Fi) position block; null when absent (a short packet from an older flight side). */
         val net: NetPos? = null,
+        /** The receiver itself is modeled. */
+        val receiverSimulated: Boolean = false,
     ) : Packet() { override val apid get() = Apid.GPS }
 
     /** Network position block of APID 10. NaN = no sample. The coordinates are NaN unless the real-coordinates switch is on. */
     data class NetPos(val state: Int, val accM: Float, val ageS: Float, val latDeg: Float, val lonDeg: Float, val altM: Float)
+
+    /** APID 11, sent only by a craft with modeled actuators and panels. Vectors are body x, y, z; panels are +X, -X, +Y, -Y, +Z, -Z. */
+    data class CraftStatus(
+        override val utcMs: Long, val playback: Boolean,
+        val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>, val source: Int,
+    ) : Packet() {
+        init { require(wheelRpm.size == 3 && dipoleAm2.size == 3 && panelW.size == 6) { "craft status needs 3 wheels, 3 torquers and 6 panels" } }
+        override val apid get() = Apid.CRAFT_STATUS
+    }
 
     class Command(
         override val utcMs: Long, val commandId: Long, val opcode: Int, val args: ByteArray = ByteArray(0),
@@ -157,6 +174,9 @@ object PacketCodec {
     private const val TM_SECONDARY = 9
     private const val TC_SECONDARY = 8
     private const val SENS_FIXED = 12 * 4 + 1 + 4
+    /** Trailing source codes of APID 2, one u8 per field. Absent in older packets. */
+    private const val SENS_SOURCES = 6
+    private const val CRAFT_FIXED = 12 * 4 + 1
     /** APID 10 application data bytes after the secondary header. */
     const val GPS_FIXED = 4 * 4 + 1 + 1 + 1 + 1 + 6 * 4
     /** Trailing network position block of APID 10: u8 state and five f32. Absent in older packets. */
@@ -187,17 +207,23 @@ object PacketCodec {
                 o.putFloat(packet.qx); o.putFloat(packet.qy); o.putFloat(packet.qz); o.putFloat(packet.qw)
                 o.put(packet.source.toByte()); o.put(packet.quality.toByte()); o.putInt(packet.sampleAgeMs.toInt())
             }
-            is Packet.Sensors -> ByteBuffer.allocate(TM_SECONDARY + SENS_FIXED).order(ByteOrder.BIG_ENDIAN).also { o ->
+            is Packet.Sensors -> ByteBuffer.allocate(TM_SECONDARY + SENS_FIXED + (packet.fieldSources?.size ?: 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 o.putFloat(packet.lightLux); o.putFloat(packet.pressureHpa); o.putFloat(packet.proximityCm)
                 for (v in packet.accel + packet.gyro + packet.mag) o.putFloat(v)
                 o.put(packet.source.toByte()); o.putInt(packet.sampleAgeMs.toInt())
+                packet.fieldSources?.forEach { o.put(it.toByte()) }
+            }
+            is Packet.CraftStatus -> ByteBuffer.allocate(TM_SECONDARY + CRAFT_FIXED).order(ByteOrder.BIG_ENDIAN).also { o ->
+                o.putLong(packet.utcMs); o.put(flags(packet.playback))
+                for (v in packet.wheelRpm + packet.dipoleAm2 + packet.panelW) o.putFloat(v)
+                o.put(packet.source.toByte())
             }
             is Packet.Gps -> ByteBuffer.allocate(TM_SECONDARY + GPS_FIXED + (if (packet.net != null) GPS_NET else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 o.putFloat(packet.simLatDeg); o.putFloat(packet.simLonDeg); o.putFloat(packet.simAltKm); o.putFloat(packet.simSpeedKmS)
                 o.put(packet.receiverState.toByte())
-                o.put(((if (packet.realSent) 1 else 0) or (if (packet.receiverEnabled) 2 else 0)).toByte())
+                o.put(((if (packet.realSent) 1 else 0) or (if (packet.receiverEnabled) 2 else 0) or (if (packet.receiverSimulated) 4 else 0)).toByte())
                 o.put(packet.satsInView.toByte()); o.put(packet.satsUsed.toByte())
                 o.putFloat(packet.meanCn0DbHz); o.putFloat(packet.hAccM); o.putFloat(packet.fixAgeS)
                 o.putFloat(packet.realLatDeg); o.putFloat(packet.realLonDeg); o.putFloat(packet.realAltM)
@@ -264,7 +290,13 @@ object PacketCodec {
                 val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
                 val light = bb.float; val press = bb.float; val prox = bb.float
                 val v = List(9) { bb.float }
-                Packet.Sensors(utc, pb, light, press, prox, v.subList(0, 3), v.subList(3, 6), v.subList(6, 9), u8(bb), u32(bb))
+                Packet.Sensors(utc, pb, light, press, prox, v.subList(0, 3), v.subList(3, 6), v.subList(6, 9), u8(bb), u32(bb),
+                    if (remaining() >= SENS_SOURCES) List(SENS_SOURCES) { u8(bb) } else null)
+            }
+            Apid.CRAFT_STATUS -> {
+                need(TM_SECONDARY + CRAFT_FIXED)
+                val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
+                Packet.CraftStatus(utc, pb, List(3) { bb.float }, List(3) { bb.float }, List(6) { bb.float }, u8(bb))
             }
             Apid.GPS -> {
                 need(TM_SECONDARY + GPS_FIXED)
@@ -274,7 +306,7 @@ object PacketCodec {
                 val cn = bb.float; val ha = bb.float; val fa = bb.float; val rla = bb.float; val rlo = bb.float; val ral = bb.float
                 // A packet from an older flight side ends here; the network block is optional and trailing bytes beyond it are ignored.
                 val net = if (remaining() >= GPS_NET) Packet.NetPos(u8(bb), bb.float, bb.float, bb.float, bb.float, bb.float) else null
-                Packet.Gps(utc, pb, la, lo, al, sp, st, fl and 1 != 0, fl and 2 != 0, sv, su, cn, ha, fa, rla, rlo, ral, net)
+                Packet.Gps(utc, pb, la, lo, al, sp, st, fl and 1 != 0, fl and 2 != 0, sv, su, cn, ha, fa, rla, rlo, ral, net, fl and 4 != 0)
             }
             Apid.COMMAND -> {
                 need(TC_SECONDARY + 5)

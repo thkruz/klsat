@@ -19,6 +19,12 @@ data class FlightConfig(
     val attitudeSource: Int = 2,
     /** Sensors packet source code: 1 physical, 2 simulated. */
     val sensorsSource: Int = 2,
+    /** Source per field of the Sensors packet (light, pressure, proximity, accel, gyro, mag); null sends no per-field block. */
+    val sensorSources: List<Int>? = null,
+    /** GPS receiver source code: 1 physical, 2 simulated. */
+    val gpsSource: Int = 1,
+    /** Spacecraft named in hello; null leaves it out. */
+    val craftId: String? = null, val craftName: String? = null,
     val hasLight: Boolean = false, val hasPressure: Boolean = false, val hasProximity: Boolean = false,
     val hasAccel: Boolean = false, val hasGyro: Boolean = false, val hasMag: Boolean = false,
     val hasGps: Boolean = false,
@@ -49,7 +55,10 @@ class FlightCore(
     private val gps: GpsProvider? = null,
     private val netPos: NetPosProvider? = null,
     private val environment: EnvironmentProvider? = null,
+    private val vehicle: VehicleModel? = null,
 ) {
+    init { require(vehicle == null || environment != null) { "a vehicle model needs an environment" } }
+
     companion object {
         const val STALE_MS = 5000L
         const val RECORDER_MAX = 600
@@ -193,8 +202,9 @@ class FlightCore(
             "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
         ),
-    ) + if (config.deviceManufacturer != null && config.deviceModel != null)
-        mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap())
+    ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
+        mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
+        (if (config.craftId != null) mapOf("craft" to linkedMapOf("id" to config.craftId, "name" to (config.craftName ?: config.craftId), "attitudeReference" to if (config.attitudeSource == 2) "inertial" else "bench")) else emptyMap<String, Any?>()))
 
     /** Send hello through the sink. Call after every (re)connect. */
     @Synchronized fun sendHello() = sink.sendText(helloJson())
@@ -215,7 +225,7 @@ class FlightCore(
     }
 
     /** Modeled state of charge, percent. */
-    val modeledSocPct: Double @Synchronized get() = socWh / power.capacityWh * 100.0
+    val modeledSocPct: Double @Synchronized get() = vehicle?.socPct ?: (socWh / power.capacityWh * 100.0)
 
     @Synchronized fun onText(json: String) {
         try {
@@ -251,7 +261,7 @@ class FlightCore(
         pollBattery()
         if (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) dumpRecorder()
         if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
-        while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); nextHk += HK_PERIOD_MS }
+        while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); emitCraftStatus(lag); nextHk += HK_PERIOD_MS }
         if (attPeriodMs == 0L) nextAtt = now
         else if (now - nextAtt > 5 * attPeriodMs) nextAtt = now
         while (attPeriodMs > 0 && now >= nextAtt) { emitAttitude(now, now - nextAtt); nextAtt += attPeriodMs }
@@ -305,7 +315,7 @@ class FlightCore(
             phys?.satsInView ?: 0, phys?.satsUsed ?: 0, phys?.meanCn0DbHz ?: Float.NaN, phys?.hAccM ?: Float.NaN,
             phys?.fixAgeMs?.let { it / 1000f } ?: Float.NaN,
             if (real) f(phys?.latDeg) else Float.NaN, if (real) f(phys?.lonDeg) else Float.NaN, if (real) f(phys?.altM) else Float.NaN,
-            netPosBlock(),
+            netPosBlock(), config.gpsSource == 2,
         )
     }
 
@@ -378,12 +388,14 @@ class FlightCore(
         power = s.power; socWh = power.initialSocPct.coerceIn(0.0, 100.0) * power.capacityWh / 100.0
         lastTick = now
         environment?.let { sun = it.sun(s.startUtcMs) }
+        vehicle?.reset(s.startUtcMs)
         refreshModel()
         missionId = s.missionId
         sink.sendText(Json.write(linkedMapOf("type" to "schedule_ack", "missionId" to s.missionId)))
     }
 
     private fun refreshModel() {
+        if (vehicle != null) { genW = vehicle.generationW; loadW = vehicle.loadW; return }
         genW = if (SunModel.lit(sun)) power.generationSunlitW else 0.0
         loadW = if (mode == 1) power.loadNominalW else power.loadSafeW
     }
@@ -398,6 +410,11 @@ class FlightCore(
     private fun integrateSpan(fromUtcMs: Long, simS: Double) {
         if (environment == null) return integrate(simS)
         if (simS <= 0) return
+        if (vehicle != null) {
+            val to = fromUtcMs + (simS * 1000).toLong()
+            vehicle.advanceTo(to, mode); sun = environment.sun(to)
+            return refreshModel()
+        }
         val n = Math.ceil(simS / ENVIRONMENT_STEP_S).toInt(); val h = simS / n
         for (i in 0 until n) { sun = environment.sun(fromUtcMs + ((i + 0.5) * h * 1000).toLong()); integrate(h) }
         sun = environment.sun(fromUtcMs + (simS * 1000).toLong())
@@ -450,6 +467,9 @@ class FlightCore(
     }
 
     private fun simValue(i: Int): Float {
+        if (vehicle != null) return when (i) {
+            0 -> vehicle.socPct; 1 -> vehicle.volts; 2 -> vehicle.amps; 3 -> 25.0; 4 -> vehicle.generationW; 5 -> vehicle.loadW; else -> vehicle.sunSensorLux
+        }.toFloat()
         val soc = modeledSocPct
         val volts = 3.4 + 0.8 * soc / 100.0
         return when (i) {
@@ -459,7 +479,7 @@ class FlightCore(
 
     /** Measured ambient light in lux from the phone, or NaN: absent on the desktop simulator, whose sensors are simulated. */
     private fun physicalLight(): Float {
-        if (config.sensorsSource != 1) return Float.NaN
+        if ((config.sensorSources?.get(0) ?: config.sensorsSource) != 1) return Float.NaN
         return sensors?.sample()?.lightLux ?: Float.NaN
     }
 
@@ -512,11 +532,11 @@ class FlightCore(
         val s = sensors?.sample()
         val nan3 = List(3) { Float.NaN }
         fun v3(a: FloatArray?) = if (a != null && a.size == 3) a.toList() else nan3
-        if (s == null) return Packet.Sensors(clock.utcMs() - lagMs, false, Float.NaN, Float.NaN, Float.NaN, nan3, nan3, nan3, config.sensorsSource, 0)
+        if (s == null) return Packet.Sensors(clock.utcMs() - lagMs, false, Float.NaN, Float.NaN, Float.NaN, nan3, nan3, nan3, config.sensorsSource, 0, config.sensorSources)
         val age = s.oldestMonoMs?.let { maxOf(0L, now - it) } ?: 0L
         return Packet.Sensors(
             clock.utcMs() - lagMs - age, false, s.lightLux ?: Float.NaN, s.pressureHpa ?: Float.NaN, s.proximityCm ?: Float.NaN,
-            v3(s.accel), v3(s.gyro), v3(s.mag), config.sensorsSource, age,
+            v3(s.accel), v3(s.gyro), v3(s.mag), config.sensorsSource, age, config.sensorSources,
         )
     }
 
@@ -524,6 +544,11 @@ class FlightCore(
         val p = sensorsPacket(now, lagMs)
         if (linkUp()) sendPacket(p)
         else { sensorRecorder.addLast(p); while (sensorRecorder.size > SENSOR_RECORDER_MAX) sensorRecorder.removeFirst() }
+    }
+
+    private fun emitCraftStatus(lagMs: Long) {
+        val v = vehicle?.status() ?: return
+        if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {

@@ -27,7 +27,7 @@ class CraftTest {
         val craft = Craft(profile, clock, { core.missionUtcMs() })
         init {
             core = FlightCore(craft.config(FlightConfig()), clock, sink, MemoryKeyValueStore(), MemoryImageStore(), craft.camera, craft.battery,
-                craft.attitude, sensors = craft.sensors, gps = craft.gps, netPos = craft.netPos, environment = craft.environment)
+                craft.attitude, sensors = craft.sensors, gps = craft.gps, netPos = craft.netPos, environment = craft.environment, vehicle = craft.vehicle)
         }
         fun run(realMs: Long, stepMs: Long = 100) { var t = 0L; while (t < realMs) { clock.mono += stepMs; t += stepMs; core.tick(clock.mono) } }
         inline fun <reified T : Packet> last() = sink.packets.filterIsInstance<T>().last()
@@ -58,9 +58,13 @@ class CraftTest {
         assertFalse(c.config(FlightConfig()).hasRotation)
     }
 
-    @Test fun onePacketCannotMixMeasuredAndModeled() {
-        val e = assertFailsWith<IllegalArgumentException> { craft(with(Component.MAGNETOMETER to Source.SIMULATED), phone()) }
-        assertTrue("magnetometer" in e.message!!, e.message)
+    @Test fun onePacketMixesMeasuredAndModeledByField() {
+        val c = craft(with(Component.MAGNETOMETER to Source.SIMULATED), phone(setOf(Component.GYRO)))
+        val s = c.sensors!!.sample()!!; val config = c.config(FlightConfig())
+        assertContentEquals(floatArrayOf(1f, 2f, 3f), s.gyro); assertNotEquals(20f, s.mag!![0]); assertNull(s.pressureHpa)
+        // Light, pressure, proximity, accel, gyro, mag. The phone has only the gyro, so the rest is modeled.
+        assertEquals(listOf(2, 0, 0, 2, 1, 2), config.sensorSources)
+        assertEquals(2, config.sensorsSource, "an older ground must not take the packet for measured")
     }
 
     @Test fun badProfilesAreRefused() {
@@ -70,22 +74,14 @@ class CraftTest {
     }
 
     @Test fun simulatedSensorsAreInOrbit() {
-        val c = craft(); val t = profile.epochUtcMs + 2_000_000    // sunlit
-        val s = c.sensorsAt(t)
+        val c = craft(); val t0 = profile.epochUtcMs; c.vehicle.reset(t0)
         fun norm(a: FloatArray) = sqrt(a.sumOf { (it * it).toDouble() })
-        assertTrue(norm(s.accel!!) < 0.05, "free fall")
-        assertTrue(norm(s.mag!!) in 15.0..60.0, "field ${norm(s.mag!!)} uT")
-        assertEquals(0f, c.sensorsAt(profile.epochUtcMs + 100_000).lightLux, "dark in umbra")
-        assertTrue((0..720).maxOf { c.sensorsAt(t + it * 1000L).lightLux!! } > 30_000f, "the tumble turns the sensor to the Sun")
-    }
-
-    @Test fun gyroAgreesWithTheAttitude() {
-        val c = craft(); val t = profile.epochUtcMs + 500_000
-        val a = c.attitudeAt(t); val b = c.attitudeAt(t + 1000)
-        // Small-angle rate from two attitudes, in the body frame.
-        val v = Vec3(1.0, 0.0, 0.0); val moved = a.conjugate().rotate(b.rotate(v)) - v
-        val g = c.sensorsAt(t).gyro!!; val w = Vec3(g[0].toDouble(), g[1].toDouble(), g[2].toDouble())
-        assertTrue((moved - (w cross v)).norm < 0.001, "$moved against ${w cross v}")
+        fun read(s: Int): SensorsSample { c.vehicle.advanceTo(t0 + s * 1000L, 0); return c.sensors!!.sample()!! }
+        assertEquals(0f, read(100).lightLux, "dark in umbra")
+        val lit = (2000..2720 step 10).map { read(it) }
+        assertTrue(norm(lit[0].accel!!) < 0.05, "free fall")
+        assertTrue(norm(lit[0].mag!!) in 15.0..60.0, "field ${norm(lit[0].mag!!)} uT")
+        assertTrue(lit.maxOf { it.lightLux!! } > 30_000f, "the tumble turns the sensor to the Sun")
     }
 
     @Test fun coreFollowsTheCraftAndNotTheSchedule() {
@@ -93,15 +89,21 @@ class CraftTest {
         r.run(5_000)                                                        // 300 s: umbra, though the schedule says sunlit
         assertEquals(0, r.last<Packet.Housekeeping>().sun); assertEquals(0f, r.last<Packet.Housekeeping>().channels[4].simulated)
         r.run(10_000)                                                       // 900 s: sunlit
-        assertEquals(2, r.last<Packet.Housekeeping>().sun); assertEquals(2.4f, r.last<Packet.Housekeeping>().channels[4].simulated)
+        assertEquals(2, r.last<Packet.Housekeeping>().sun)
+        val gen = r.last<Packet.Housekeeping>().channels[4].simulated
+        assertTrue(gen > 0.5f && gen < 7f, "generation $gen"); assertEquals(gen, r.last<Packet.CraftStatus>().panelW.sum(), 0.01f)
         val g = r.last<Packet.Gps>(); val p = r.craft.environment.position(profile.epochUtcMs + (g.utcMs - profile.epochUtcMs) * 60)
         assertEquals(p.latDeg, g.simLatDeg.toDouble(), 0.001); assertEquals(p.lonDeg, g.simLonDeg.toDouble(), 0.001)
-        assertEquals(GpsState.FIX_3D, g.receiverState); assertNull(g.net)
+        assertEquals(GpsState.FIX_3D, g.receiverState); assertNull(g.net); assertTrue(g.receiverSimulated)
+        assertTrue("\"attitudeReference\":\"inertial\"" in r.core.helloJson())
     }
 
     @Test fun attitudeKeepsMissionTime() {
         val r = Rig(); r.core.onText(schedule(60, 20_000)); r.run(3_000)    // 180 mission s at 0.5 deg/s: a quarter turn
-        assertEquals(sqrt(0.5).toFloat(), abs(r.last<Packet.Attitude>().qw), 0.03f)
+        // The packet shows the attitude at its own mission time, whatever the schedule rate.
+        val p = r.last<Packet.Attitude>(); val alone = craft().vehicle; alone.reset(profile.epochUtcMs)
+        alone.advanceTo(profile.epochUtcMs + (p.utcMs - profile.epochUtcMs) * 60, 0)
+        assertEquals(alone.attitude.w.toFloat(), p.qw, 0.002f); assertEquals(alone.attitude.x.toFloat(), p.qx, 0.002f)
     }
 
     @Test fun powerDoesNotDependOnTheTickLength() {

@@ -159,3 +159,22 @@ class MemoryImageStore : ImageStore {
     @Synchronized override fun list() = images.map { (id, v) -> ImageInfo(id, v.first.size.toLong(), Crc.crc32(v.first), v.second) }
     @Synchronized override fun load(id: Int) = images[id]?.first
 }
+
+/** Readings of the simulated actuators and panels for APID 11. Vectors are body x, y, z; panels are +X, -X, +Y, -Y, +Z, -Z. */
+class VehicleStatus(val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>)
+
+/** Attitude dynamics and power of a simulated spacecraft. It replaces the flight core's simple power model and needs an [EnvironmentProvider]. */
+interface VehicleModel {
+    /** Start again from the initial state at this mission time. */
+    fun reset(utcMs: Long)
+    /** Move on to this mission time in the given operating mode. */
+    fun advanceTo(utcMs: Long, mode: Int)
+    val socPct: Double
+    val volts: Double
+    /** Positive while charging. */
+    val amps: Double
+    val generationW: Double
+    val loadW: Double
+    val sunSensorLux: Double
+    fun status(): VehicleStatus
+}

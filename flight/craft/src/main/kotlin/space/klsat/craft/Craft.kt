@@ -1,7 +1,6 @@
 package space.klsat.craft
 
 import space.klsat.core.*
-import kotlin.math.PI
 import kotlin.math.sin
 
 /** The hardware an Android host offers. Leave out what the phone does not have. */
@@ -41,14 +40,6 @@ class Craft(
     private fun uses(c: Component, s: Source) = inUse[c] == s
     private fun has(c: Component) = inUse[c] != Source.NONE
 
-    init {
-        // Telemetry must not call a modeled value measured, and the packet can name one source only.
-        val mixed = Component.IN_SENSORS_PACKET.filter { has(it) }.groupBy { inUse[it] }
-        require(mixed.size <= 1) {
-            "the Sensors packet has one source field, but " + mixed.entries.joinToString(" and ") { (s, c) -> "${c.map { it.key }} use $s" }
-        }
-    }
-
     private val orbit = Orbit(profile.epochUtcMs, profile.initial)
 
     val environment = object : EnvironmentProvider {
@@ -59,17 +50,14 @@ class Craft(
         }
     }
 
-    /** Body to inertial. */
-    fun attitudeAt(utcMs: Long): Quat {
-        val turns = (utcMs - profile.epochUtcMs) / 1000.0 * profile.tumbleDegS / 360
-        return Quat.about(profile.tumbleAxis, (turns % 1.0) * 2 * PI)
-    }
+    /** Attitude dynamics and power, moved on by the flight core. */
+    val vehicle = Vehicle(profile, orbit, if (uses(Component.ATTITUDE, Source.PHONE)) phone!!.attitude else null)
 
     val attitude: AttitudeProvider? = when (inUse[Component.ATTITUDE]) {
         Source.PHONE -> phone!!.attitude
         Source.SIMULATED -> object : AttitudeProvider {
             override fun sample(): AttitudeSample {
-                val q = attitudeAt(missionUtcMs())
+                val q = vehicle.attitude
                 return AttitudeSample(q.x.toFloat(), q.y.toFloat(), q.z.toFloat(), q.w.toFloat(), clock.monoMs())
             }
         }
@@ -82,33 +70,32 @@ class Craft(
         return (x - Math.floor(x)) * 2 - 1
     }
 
-    /** All sensor readings of the model at one mission time, in the body frame and the units of the Sensors packet. */
-    fun sensorsAt(utcMs: Long): SensorsSample {
-        val toBody = attitudeAt(utcMs).conjugate(); val r = orbit.at(utcMs).r
-        fun vec(c: Component, v: Vec3, noise: Double, k: Int) = if (!has(c)) null else
-            floatArrayOf((v.x + noise * noise(utcMs, k)).toFloat(), (v.y + noise * noise(utcMs, k + 1)).toFloat(), (v.z + noise * noise(utcMs, k + 2)).toFloat())
-        val sun = Sun.position(utcMs); val toSun = toBody.rotate((sun - r).unit())
-        val lux = SunModel.SUNLIT_LX * Sun.visibleFraction(r, sun) * toSun.z.coerceAtLeast(0.0)
+    /** What the model's sensors read now, in the body frame and the units of the Sensors packet. */
+    fun simulatedSensors(): SensorsSample {
+        val t = vehicle.utcMs
+        fun vec(v: Vec3, noise: Double, k: Int) = (v + Vec3(noise(t, k), noise(t, k + 1), noise(t, k + 2)) * noise).floats().toFloatArray()
         return SensorsSample(
-            if (has(Component.SUN_SENSOR)) lux.toFloat() else null, if (has(Component.PRESSURE)) 0f else null, null,
-            vec(Component.ACCELEROMETER, Vec3(0.0, 0.0, 0.0), 0.02, 2),         // free fall: noise only
-            vec(Component.GYRO, profile.tumbleAxis * (profile.tumbleDegS * PI / 180), 0.0002, 8),
-            vec(Component.MAGNETOMETER, toBody.rotate(MagneticField.inertial(r, utcMs)) * 1e-3, 0.1, 5),
-            clock.monoMs(),
+            vehicle.sunSensorLux.toFloat(), 0f, null,
+            vec(Vec3.ZERO, 0.02, 2),         // free fall: noise only
+            vec(vehicle.rate, 0.0002, 8), vec(vehicle.fieldBodyUt, 0.1, 5), clock.monoMs(),
         )
     }
 
-    private val sensorsSource = if (Component.IN_SENSORS_PACKET.any { uses(it, Source.PHONE) }) Source.PHONE else Source.SIMULATED
+    /** Source codes in the order of the Sensors packet; no spacecraft component is a proximity sensor. */
+    private val sensorSources = listOf(Component.SUN_SENSOR, Component.PRESSURE, null, Component.ACCELEROMETER, Component.GYRO, Component.MAGNETOMETER)
+        .map { c -> when (c?.let { inUse[it] }) { Source.PHONE -> 1; Source.SIMULATED -> 2; else -> 0 } }
 
     val sensors: SensorsProvider? = if (Component.IN_SENSORS_PACKET.none { has(it) }) null else object : SensorsProvider {
-        override fun sample(): SensorsSample? {
-            if (sensorsSource == Source.SIMULATED) return sensorsAt(missionUtcMs())
-            val s = phone!!.sensors!!.sample() ?: return null
-            // Proximity belongs to the phone and to no spacecraft component.
+        override fun sample(): SensorsSample {
+            val real = if (1 in sensorSources) phone!!.sensors!!.sample() else null
+            val model = simulatedSensors()
+            fun <T> pick(c: Component, get: (SensorsSample) -> T?): T? = when (inUse[c]) {
+                Source.PHONE -> real?.let(get); Source.SIMULATED -> get(model); else -> null
+            }
             return SensorsSample(
-                s.lightLux.takeIf { has(Component.SUN_SENSOR) }, s.pressureHpa.takeIf { has(Component.PRESSURE) }, null,
-                s.accel.takeIf { has(Component.ACCELEROMETER) }, s.gyro.takeIf { has(Component.GYRO) },
-                s.mag.takeIf { has(Component.MAGNETOMETER) }, s.oldestMonoMs,
+                pick(Component.SUN_SENSOR) { it.lightLux }, pick(Component.PRESSURE) { it.pressureHpa }, null,
+                pick(Component.ACCELEROMETER) { it.accel }, pick(Component.GYRO) { it.gyro }, pick(Component.MAGNETOMETER) { it.mag },
+                if (real != null) real.oldestMonoMs else model.oldestMonoMs,
             )
         }
     }
@@ -142,7 +129,10 @@ class Craft(
         hasBattery = battery != null, hasBatteryCurrent = battery != null && base.hasBatteryCurrent,
         batteryDefaultPolicy = if (uses(Component.BATTERY, Source.SIMULATED)) Policy.SIMULATED else Policy.PHYSICAL,
         attitudeSource = if (uses(Component.ATTITUDE, Source.PHONE)) 1 else 2,
-        sensorsSource = if (sensorsSource == Source.PHONE) 1 else 2,
+        // One simulated field is enough to stop an older ground from taking the packet for measured.
+        sensorsSource = if (1 in sensorSources && 2 !in sensorSources) 1 else 2, sensorSources = sensorSources,
+        gpsSource = if (uses(Component.GPS, Source.PHONE)) 1 else 2,
+        craftId = profile.id, craftName = profile.displayName,
         hasLight = has(Component.SUN_SENSOR), hasPressure = has(Component.PRESSURE), hasProximity = false,
         hasAccel = has(Component.ACCELEROMETER), hasGyro = has(Component.GYRO), hasMag = has(Component.MAGNETOMETER),
     )

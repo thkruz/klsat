@@ -202,13 +202,13 @@ fun main(args: Array<String>) {
     val bench = FlightConfig(target = "sim", hasBattery = false, hasBatteryCurrent = false, hasRotation = true, hasCamera = true,
         batteryDefaultPolicy = Policy.SIMULATED, attitudeSource = 2, sensorsSource = 2,
         hasLight = true, hasPressure = true, hasProximity = true, hasAccel = true, hasGyro = true, hasMag = true, hasGps = true,
-        deviceManufacturer = "KLSAT", deviceModel = "Simulator")
+        deviceManufacturer = "KLSAT", deviceModel = "Simulator", gpsSource = 2)
     val kv = FileKeyValueStore(File(".klsat-sim/kv.properties"))
     val camera = ResourceCamera(captureDelayMs)
     val craft = profile?.let { p -> Craft(p, clock, { coreRef?.missionUtcMs() ?: clock.utcMs() }, simulatedCamera = camera) }
     val core = if (craft != null) FlightCore(
         craft.config(bench), clock, sink, kv, MemoryImageStore(), craft.camera, craft.battery, craft.attitude, log,
-        craft.sensors, craft.gps, craft.netPos, craft.environment,
+        craft.sensors, craft.gps, craft.netPos, craft.environment, craft.vehicle,
     ) else FlightCore(
         bench, clock, sink, kv, MemoryImageStore(), camera, null, SimAttitude(clock), log,
         SimSensors(clock) { coreRef?.sun ?: 2 }, SimGps(clock), SimNetPos(clock),

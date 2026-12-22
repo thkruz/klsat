@@ -34,6 +34,13 @@ and uses that device profile's limits; a `hello` without `device` (older flight 
 gets `generic.json`. The ground reads it on every `hello`, so a changed model rebuilds the limits. Protocol version stays 2: an
 older ground ignores the unknown field. Examples are in `hello-fixtures.json`.
 
+Optional `craft` object, sent by a craft that has a spacecraft profile of its own:
+
+    "craft":{"id":"klsat-2","name":"KLSAT-2","attitudeReference":"inertial"}
+
+`attitudeReference` is `inertial` or `bench` and says what APID 3 is relative to. Without the object the craft is KLSAT-1
+and its attitude is bench-relative.
+
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
 
@@ -160,6 +167,16 @@ playback). Application data, 53 bytes after the secondary header, big-endian:
 | 48 | source | u8 | 1 physical, 2 simulated; applies to the whole packet |
 | 49 | sampleAgeMs | u32 | age of the oldest field that has a sample; 0 when none has one |
 
+Field sources, optional, 6 bytes appended after `sampleAgeMs` (same version, same APID):
+
+| Offset | Type | Field |
+|---|---|---|
+| 53 | 6 x u8 | source of light, pressure, proximity, accel, gyro and mag: 0 not fitted, 1 physical, 2 simulated |
+
+A craft that can mix phone and simulated sensors sends the block. `source` is then 1 only when every fitted sensor is
+physical, so an older ground never takes a modeled value for a measured one. A decoder reads the block only when at least
+6 bytes follow `sampleAgeMs`. Fixtures `sens-mixed-sources`, `sens-field-sources-simulated`.
+
 A float NaN means no sample for that field (sensor absent, not yet reported, or switched off). `utcMs` is the
 emission time minus the oldest sample age, like attitude. There are no overrides and no policy on these fields:
 they are raw readings, not modeled. Light and proximity report on change only, so a held value counts as current
@@ -176,7 +193,8 @@ housekeeping still counts housekeeping frames only.
 ## APID 3 Attitude
 
 `f32 qx, qy, qz, qw` (body to bench reference, unit quaternion), `u8 source` (1 physical,
-2 simulated), `u8 quality`, `u32 sampleAgeMs`. Bench-relative, not orbital attitude.
+2 simulated), `u8 quality`, `u32 sampleAgeMs`. Bench-relative, not orbital attitude, unless `hello` has a `craft`
+object with `attitudeReference` `inertial`: then it is body to the inertial frame (equator of date).
 
 ## APID 5 Command
 
@@ -252,7 +270,7 @@ Application data after the secondary header, 44 bytes, big-endian:
 | 8 | f32 | simAltKm |
 | 12 | f32 | simSpeedKmS |
 | 16 | u8 | receiverState: 0 OFF, 1 PERMISSION_DENIED, 2 NO_FIX, 3 FIX_2D, 4 FIX_3D |
-| 17 | u8 | flags: bit 0 real coordinates sent, bit 1 receiver switch on |
+| 17 | u8 | flags: bit 0 real coordinates sent, bit 1 receiver switch on, bit 2 the receiver itself is simulated |
 | 18 | u8 | satsInView |
 | 19 | u8 | satsUsed |
 | 20 | f32 | meanCn0DbHz (NaN without a fix) |
@@ -297,6 +315,22 @@ before power-save sleep, when the flight service stops and on a SET_GPS receiver
 Privacy: real coordinates are the location of the owner. `packets.jsonl` in a ground session folder keeps raw hex and
 holds them when the switch was on; session folders are gitignored. The ground never writes coordinates into events,
 packet summaries or subsystem rows.
+
+## APID 11 Craft status
+
+Actuators and solar panels of a craft that models them. Added without a version change: an older decoder rejects APID 11
+as unknown. Sent at 1 Hz while the link is live, not recorded during loss of signal. Application data after the secondary
+header, 49 bytes:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 3 x f32 | reaction wheel speed x, y, z, rpm; positive turns about the positive body axis |
+| 12 | 3 x f32 | magnetorquer dipole x, y, z, A m^2, body axes |
+| 24 | 6 x f32 | solar panel power +X, -X, +Y, -Y, +Z, -Z, W |
+| 48 | u8 | source: 1 physical, 2 simulated |
+
+EPS_GEN in housekeeping is the sum of the panels. When the battery is full the panels could give more than the craft
+takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-short-craft`.
 
 ## APID 9 Verification
 

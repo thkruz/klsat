@@ -20,7 +20,6 @@ enum class Component(val key: String) {
     PRESSURE("pressure"), GPS("gps"), CAMERA("camera"), BATTERY("battery");
 
     companion object {
-        /** These share the Sensors packet, which has one source field for all of them. */
         val IN_SENSORS_PACKET = setOf(GYRO, ACCELEROMETER, MAGNETOMETER, SUN_SENSOR, PRESSURE)
     }
 }
@@ -31,6 +30,7 @@ data class CraftProfile(
     val epochUtcMs: Long, val initial: OrbitState,
     val tumbleAxis: Vec3, val tumbleDegS: Double,
     val sources: Map<Component, Source>,
+    val vehicle: VehicleSpec,
 ) {
     companion object {
         /** A profile shipped with the program, or null. */
@@ -46,6 +46,26 @@ data class CraftProfile(
                 val l = v as? List<*>
                 require(l != null && l.size == 3) { "$name needs three numbers" }
                 return Vec3(num(l[0], name), num(l[1], name), num(l[2], name))
+            }
+            fun vehicle(o: Map<*, *>): VehicleSpec {
+                val body = obj(o["body"], "body"); val wheels = obj(o["wheels"], "wheels"); val power = obj(o["power"], "power")
+                val areas = obj(power["panelAreaM2"], "panelAreaM2")
+                fun positive(v: Any?, name: String) = num(v, name).also { require(it > 0) { "$name must be above zero" } }
+                fun fraction(v: Any?, name: String) = positive(v, name).also { require(it <= 1) { "$name must be at most 1" } }
+                fun notNegative(v: Any?, name: String) = num(v, name).also { require(it >= 0) { "$name must not be negative" } }
+                val inertia = vec(body["inertiaKgM2"], "inertiaKgM2")
+                require(inertia.x > 0 && inertia.y > 0 && inertia.z > 0 && inertia.x + inertia.y >= inertia.z &&
+                    inertia.y + inertia.z >= inertia.x && inertia.z + inertia.x >= inertia.y) { "inertiaKgM2 is not a possible body" }
+                return VehicleSpec(
+                    inertia, vec(body["residualDipoleAm2"], "residualDipoleAm2"),
+                    positive(wheels["inertiaKgM2"], "wheel inertiaKgM2"), positive(wheels["maxRpm"], "maxRpm"), positive(wheels["maxTorqueNm"], "maxTorqueNm"),
+                    notNegative(obj(o["torquers"], "torquers")["maxDipoleAm2"], "maxDipoleAm2"),
+                    listOf("+X", "-X", "+Y", "-Y", "+Z", "-Z").map { notNegative(areas[it], "panelAreaM2 $it") },
+                    fraction(power["panelEfficiency"], "panelEfficiency"), positive(power["capacityWh"], "capacityWh"),
+                    notNegative(power["initialSocPct"], "initialSocPct").also { require(it <= 100) { "initialSocPct must be at most 100" } },
+                    fraction(power["chargeEfficiency"], "chargeEfficiency"),
+                    notNegative(power["loadSafeW"], "loadSafeW"), notNegative(power["loadNominalW"], "loadNominalW"),
+                )
             }
             val o = obj(Json.parse(json), "profile")
             require(o["schema"] == "klsat.craft/1") { "unknown profile schema ${o["schema"]}" }
@@ -63,7 +83,7 @@ data class CraftProfile(
             val id = o["id"] as? String ?: throw IllegalArgumentException("id missing")
             return CraftProfile(
                 id, o["displayName"] as? String ?: id, num(orbit["epochUtcMs"], "epochUtcMs").toLong(),
-                OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources,
+                OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources, vehicle(o),
             )
         }
     }

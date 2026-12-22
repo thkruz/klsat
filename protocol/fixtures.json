@@ -1281,7 +1281,8 @@
    "fixAgeS": 0.5,
    "realLatDeg": null,
    "realLonDeg": null,
-   "realAltM": null
+   "realAltM": null,
+   "receiverSimulated": false
   }
  },
  {
@@ -1306,7 +1307,8 @@
    "fixAgeS": 0.5,
    "realLatDeg": 1.25,
    "realLonDeg": 2.5,
-   "realAltM": 30
+   "realAltM": 30,
+   "receiverSimulated": false
   }
  },
  {
@@ -1331,7 +1333,8 @@
    "fixAgeS": null,
    "realLatDeg": null,
    "realLonDeg": null,
-   "realAltM": null
+   "realAltM": null,
+   "receiverSimulated": false
   }
  },
  {
@@ -1356,7 +1359,8 @@
    "fixAgeS": null,
    "realLatDeg": null,
    "realLonDeg": null,
-   "realAltM": null
+   "realAltM": null,
+   "receiverSimulated": false
   }
  },
  {
@@ -1381,7 +1385,8 @@
    "fixAgeS": null,
    "realLatDeg": null,
    "realLonDeg": null,
-   "realAltM": null
+   "realAltM": null,
+   "receiverSimulated": false
   }
  },
  {
@@ -1407,6 +1412,7 @@
    "realLatDeg": null,
    "realLonDeg": null,
    "realAltM": null,
+   "receiverSimulated": false,
    "netState": 2,
    "netAccM": 25,
    "netAgeS": 7,
@@ -1438,6 +1444,7 @@
    "realLatDeg": 1.25,
    "realLonDeg": 2.5,
    "realAltM": 30,
+   "receiverSimulated": false,
    "netState": 2,
    "netAccM": 25,
    "netAgeS": 7,
@@ -1469,6 +1476,7 @@
    "realLatDeg": null,
    "realLonDeg": null,
    "realAltM": null,
+   "receiverSimulated": false,
    "netState": 1,
    "netAccM": null,
    "netAgeS": null,
@@ -1499,7 +1507,8 @@
    "fixAgeS": 0.5,
    "realLatDeg": null,
    "realLonDeg": null,
-   "realAltM": null
+   "realAltM": null,
+   "receiverSimulated": false
   }
  },
  {
@@ -1531,6 +1540,173 @@
  {
   "name": "invalid-short-gps",
   "hex": "080ac056002c000001a28b9928000041280000c32a400043ff400040f0000004020c084206000040a000003f0000007fc00000",
+  "decoded": {
+   "error": "short-data"
+  }
+ },
+ {
+  "name": "sens-mixed-sources",
+  "hex": "0802c05a0043000001a28b99723800463b82007fc000007fc000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c228000002000000b4020000010102",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 90,
+   "utcMs": 1797638419000,
+   "playback": false,
+   "lightLux": 12000.5,
+   "pressureHpa": null,
+   "proximityCm": null,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 2,
+   "sampleAgeMs": 180,
+   "fieldSources": [
+    2,
+    0,
+    0,
+    1,
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "sens-field-sources-simulated",
+  "hex": "0802c05b0043000001a28b99762001463b8200447d500040a000003e800000bf000000411c00003d800000bd0000003e00000041b4000040880000c22800000200000000020200020202",
+  "decoded": {
+   "kind": "sensors",
+   "seq": 91,
+   "utcMs": 1797638420000,
+   "playback": true,
+   "lightLux": 12000.5,
+   "pressureHpa": 1013.25,
+   "proximityCm": 5,
+   "accel": [
+    0.25,
+    -0.5,
+    9.75
+   ],
+   "gyro": [
+    0.0625,
+    -0.03125,
+    0.125
+   ],
+   "mag": [
+    22.5,
+    4.25,
+    -42
+   ],
+   "source": 2,
+   "sampleAgeMs": 0,
+   "fieldSources": [
+    2,
+    2,
+    0,
+    2,
+    2,
+    2
+   ]
+  }
+ },
+ {
+  "name": "gps-receiver-simulated",
+  "hex": "080ac05c0034000001a28b997a080041280000c32a400043ff400040f0000004060c084206000040a000003f0000007fc000007fc000007fc00000",
+  "decoded": {
+   "kind": "gps",
+   "seq": 92,
+   "utcMs": 1797638421000,
+   "playback": false,
+   "simLatDeg": 10.5,
+   "simLonDeg": -170.25,
+   "simAltKm": 510.5,
+   "simSpeedKmS": 7.5,
+   "receiverState": 4,
+   "realSent": false,
+   "receiverEnabled": true,
+   "satsInView": 12,
+   "satsUsed": 8,
+   "meanCn0DbHz": 33.5,
+   "hAccM": 5,
+   "fixAgeS": 0.5,
+   "realLatDeg": null,
+   "realLonDeg": null,
+   "realAltM": null,
+   "receiverSimulated": true
+  }
+ },
+ {
+  "name": "craft-status",
+  "hex": "080bc05d0039000001a28b997df00044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa0000002",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 93,
+   "utcMs": 1797638422000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2
+  }
+ },
+ {
+  "name": "craft-status-playback",
+  "hex": "080bc05e0039000001a28b9981d80144961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa0000002",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 94,
+   "utcMs": 1797638423000,
+   "playback": true,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2
+  }
+ },
+ {
+  "name": "invalid-short-craft",
+  "hex": "080bc05f0031000001a28b9928000044961000c3962000000000003e00000000000000bd80000040200000000000003f4000000000000000",
   "decoded": {
    "error": "short-data"
   }

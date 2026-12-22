@@ -46,7 +46,11 @@ Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit 
 
 The desktop simulator has no phone, so `auto` means the model there. The Android app does not use profiles yet.
 
-The gyro, accelerometer, magnetometer, sun sensor and pressure sensor share one packet with one source flag. A profile that mixes phone and simulated sensors in that packet is refused.
+The gyro, accelerometer, magnetometer, sun sensor and pressure sensor share one packet. Each reading in it carries its own source, so a profile can mix phone and simulated sensors.
+
+The cubesat has a mass, three reaction wheels, three magnetorquers, solar panels and a battery, all set in the profile. Gravity and its own small magnetism disturb how it turns, and the panels charge the battery only when they face the Sun. Nothing controls the wheels and magnetorquers yet, so the cubesat tumbles.
+
+If the phone supplies the attitude, turning the phone turns the panels and the simulated sensors with it.
 
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
