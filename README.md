@@ -54,6 +54,8 @@ The cubesat has a mass, three reaction wheels, three magnetorquers, solar panels
 
 The cubesat looks after itself. After release it stops its tumble with the magnetorquers, then turns two solar panels to the Sun with the reaction wheels and holds them there. It works only from its own simulated sensors, so noise and shadow affect it as they would a real craft. Control is off when a phone supplies the attitude, gyro, magnetometer or sun sensor. Below 30 percent battery it goes to SAFE without waiting for the ground, and it refuses NOMINAL until the battery is back at 40 percent. The profile sets these limits.
 
+The ground can choose what it points at with `SET_POINTING`: the Sun, the Earth or nothing. Pointing at the Earth turns the camera straight down; the panels then get less sunlight. With nothing to point at, the wheels and magnetorquers rest and the craft drifts, and only a fast tumble is stopped. A restart or a low battery sets it back to the Sun.
+
 Its faces, inside and battery each have a temperature. Sunlight, the Earth and the electronics warm them, and they cool to space. A heater keeps the battery above its limit, because a battery below 0 degC takes no charge.
 
 An instructor can break parts of it with the `SET_FAULT` command: a wheel, the magnetorquers, a solar panel, the heater, the gyro or the battery. The cubesat does not report the failure, so the ground has to find it in the telemetry. `protocol/PROTOCOL.md` lists the failures.
@@ -80,7 +82,7 @@ For each picture it sends an HTTP POST with this JSON, and expects status 200 wi
 | `fovDeg` | Angle over the height of the picture |
 | `width`, `height` | Size in pixels |
 
-If the renderer does not answer, the capture fails; the test pattern does not take its place. KLSAT-2 keeps its panels to the Sun and its camera looks the opposite way, so it sees sunlit ground for about 20 minutes of each orbit, and the horizon or space for most of the rest.
+If the renderer does not answer, the capture fails; the test pattern does not take its place. While KLSAT-2 points at the Sun, its camera looks the opposite way, so it sees sunlit ground for about 20 minutes of each orbit, and the horizon or space for most of the rest. For pictures of the ground at any time, point it at the Earth first.
 
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
