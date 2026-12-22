@@ -12,7 +12,7 @@
  "body": { "inertiaKgM2": [0.0111, 0.0111, 0.0044], "residualDipoleAm2": [0.002, -0.001, 0.002] },
  "wheels": { "inertiaKgM2": 2.1e-6, "maxRpm": 8000, "maxTorqueNm": 0.0002 },
  "torquers": { "maxDipoleAm2": 0.2 },
- "control": { "sunAxis": [1, 1, 0], "detumbleAboveDegS": 1.5, "pointBelowDegS": 0.2, "maxSlewDegS": 0.3 },
+ "control": { "sunAxis": [1, 1, 0], "detumbleAboveDegS": 1.5, "pointBelowDegS": 1.0, "maxSlewDegS": 0.3 },
  "lowBattery": { "safeBelowPct": 30, "nominalFromPct": 40 },
  "power": {
   "capacityWh": 20, "initialSocPct": 80, "chargeEfficiency": 0.95, "loadSafeW": 0.8, "loadNominalW": 1.6,

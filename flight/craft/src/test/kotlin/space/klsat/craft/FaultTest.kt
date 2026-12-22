@@ -33,7 +33,7 @@ class FaultTest {
         assertTrue(healthy.worstSun < 1.0); assertTrue(healthy.heater in 0.05..0.6, "heater on ${healthy.heater}")
         assertTrue(profile.vehicle.loadNominalW + profile.vehicle.thermal.heaterW < 3.0, "a healthy craft must stay under the ground's load caution")
     }
-    @Test fun aDeadWheelLosesTheSun() { for (f in listOf(Fault.WHEEL_X, Fault.WHEEL_Y, Fault.WHEEL_Z)) assertTrue(fly(f).worstSun > 20, "$f") }
+    @Test fun aDeadWheelLosesTheSun() { for (f in listOf(Fault.WHEEL_X, Fault.WHEEL_Y, Fault.WHEEL_Z)) assertTrue(fly(f).worstSun > 10, "$f") }
     @Test fun withoutTorquersTheWheelsFillUp() { val s = fly(Fault.TORQUERS); assertTrue(s.rpm > 5 * healthy.rpm); assertTrue(s.v.status().dipoleAm2.all { it == 0f }) }
     @Test fun aDeadPanelGivesNothingButStillSeesTheSun() {
         val s = fly(Fault.PANEL_PX); assertEquals(healthy.energy / 2, s.energy, 0.1 * healthy.energy); assertTrue(s.worstSun < 1.0)

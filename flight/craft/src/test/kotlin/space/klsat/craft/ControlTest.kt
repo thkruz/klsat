@@ -92,6 +92,15 @@ class ControlTest {
         assertTrue(v.trueSunAngle() < 5, "${v.trueSunAngle()} deg off the Sun after turning back")
     }
 
+    /** The magnetorquers cannot slow a turn about the magnetic field, so the wheels have to take a slow one over. */
+    @Test fun aimsTheCameraSoonAfterReleaseWhateverTheTumble() {
+        for (axis in listOf(Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0), Vec3(-0.1, 0.5, -0.86))) {
+            val v = craft(base.copy(tumbleAxis = axis.unit(), tumbleDegS = 0.8)).vehicle; assertTrue(v.setPointing(Pointing.NADIR)); var t = 0
+            while (v.trueNadirAngle() > 3 && t < 7200) { v.run(10); t += 10 }
+            println("tumble about $axis: camera on the Earth after $t s"); assertTrue(t < 1200, "$t s about $axis")
+        }
+    }
+
     @Test fun driftsWithIdleActuatorsWhenAimingIsOff() {
         val v = craft().vehicle; v.run(9000); val h = v.wheelMomentum; assertTrue(v.setPointing(Pointing.OFF)); v.run(60)
         assertEquals(AttitudeControl.DRIFT, v.status().controlMode); assertEquals(listOf(0f, 0f, 0f), v.status().dipoleAm2); assertTrue((v.wheelMomentum - h).norm < 1e-6)
