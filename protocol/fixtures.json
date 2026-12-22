@@ -1872,5 +1872,91 @@
    "fault": 2,
    "active": false
   }
+ },
+ {
+  "name": "craft-pointing",
+  "hex": "080bc0630061000001a28b9991780044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa0000002040142f1000042220000c0c800004200000040600000413000004140000041a6000000023fa00000",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 99,
+   "utcMs": 1797638427000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 4,
+    "modeReason": 1,
+    "sunAngleDeg": 120.5
+   },
+   "thermal": {
+    "tempC": [
+     40.5,
+     -6.25,
+     32,
+     3.5,
+     11,
+     12,
+     20.75
+    ],
+    "heaterOn": false
+   },
+   "pointing": {
+    "target": 2,
+    "nadirAngleDeg": 1.25
+   }
+  }
+ },
+ {
+  "name": "cmd-set-pointing-off",
+  "hex": "1805c00c000d000001a28b9928000000000d0a00",
+  "decoded": {
+   "kind": "command",
+   "seq": 12,
+   "utcMs": 1797638400000,
+   "commandId": 13,
+   "opcode": 10,
+   "pointing": 0
+  }
+ },
+ {
+  "name": "cmd-set-pointing-sun",
+  "hex": "1805c00d000d000001a28b9928000000000e0a01",
+  "decoded": {
+   "kind": "command",
+   "seq": 13,
+   "utcMs": 1797638400000,
+   "commandId": 14,
+   "opcode": 10,
+   "pointing": 1
+  }
+ },
+ {
+  "name": "cmd-set-pointing-nadir",
+  "hex": "1805c00e000d000001a28b9928000000000f0a02",
+  "decoded": {
+   "kind": "command",
+   "seq": 14,
+   "utcMs": 1797638400000,
+   "commandId": 15,
+   "opcode": 10,
+   "pointing": 2
+  }
  }
 ]

@@ -244,11 +244,26 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 | 7 | CLEAR_OVERRIDE | `u8 channel` | instructor channel only |
 | 8 | SET_GPS | `u8 receiver` (0 or 1), `u8 realCoordinates` (0 or 1) | instructor channel only; both values persist across restart; defaults receiver 1, real coordinates 0 |
 | 9 | SET_FAULT | `u8 fault`, `u8 active` (0 or 1) | instructor channel only; only a craft that models its hardware, others reject it as unknown; see Simulated failures |
+| 10 | SET_POINTING | `u8 target` (0 off, 1 Sun, 2 nadir) | only a craft with the `pointing` capability, others reject it as unknown; off or nadir may be refused with reason 10, see Pointing |
 
 A commandId already seen (kept across restarts, last 256) is answered with its stored final
-verification and has no second effect. In MISSION link mode, operator commands (1 to 5) are
+verification and has no second effect. In MISSION link mode, operator commands (1 to 5, and 10) are
 rejected without contact; the ground refuses to send them and the flight refuses to act on them.
 Instructor commands (6, 7, 8, 9) ignore contact.
+
+### Pointing
+
+SET_POINTING chooses what the onboard attitude control turns to. It completes when the target is set, not when the craft
+has turned: a turn takes minutes, and APID 11 shows the angle that is left. Added without a version change.
+
+| Target | Name | Effect |
+|---|---|---|
+| 0 | OFF | wheels and magnetorquers rest and the craft drifts; it still stops a fast tumble, then drifts again |
+| 1 | SUN | the solar panels face the Sun; the target after a start of the flight program |
+| 2 | NADIR | the camera looks straight down, with the flight direction at the top of its picture |
+
+The target stays until the next command, a restart of the flight program or a low battery. When a low battery puts the
+craft into SAFE, the target becomes SUN, and OFF and NADIR are rejected with reason 10 until the battery has recovered.
 
 ### Simulated failures
 
@@ -381,7 +396,7 @@ packet summaries or subsystem rows.
 
 Actuators and solar panels of a craft that models them. Added without a version change: an older decoder rejects APID 11
 as unknown. Sent at 1 Hz while the link is live, not recorded during loss of signal. Application data after the secondary
-header, 49 bytes, 55 with the control block, or 84 with the thermal block too:
+header, 49 bytes, 55 with the control block, 84 with the thermal block too, or 89 with the pointing block too:
 
 | Offset | Type | Field |
 |---|---|---|
@@ -389,16 +404,18 @@ header, 49 bytes, 55 with the control block, or 84 with the thermal block too:
 | 12 | 3 x f32 | magnetorquer dipole x, y, z, A m^2, body axes |
 | 24 | 6 x f32 | solar panel power +X, -X, +Y, -Y, +Z, -Z, W |
 | 48 | u8 | source: 1 physical, 2 simulated |
-| 49 | u8 | attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight |
+| 49 | u8 | attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight, 4 pointing at the Earth, 5 drifting by command |
 | 50 | u8 | why the operating mode last changed: 0 start of the flight program, 1 command, 2 low battery |
 | 51 | f32 | angle between the pointing axis and the Sun, deg, as the craft's own sensors give it; NaN while not known |
 | 55 | 6 x f32 | temperature of the faces +X, -X, +Y, -Y, +Z, -Z, degC |
 | 79 | f32 | temperature inside, degC |
 | 83 | u8 | battery heater: 0 off, 1 on |
+| 84 | u8 | commanded pointing target: 0 off, 1 Sun, 2 nadir |
+| 85 | f32 | angle between the camera side and the center of the Earth, deg, as the craft works it out; NaN while not known |
 
 The control block (offsets 49 to 54) was added without a version change: an older decoder ignores the bytes after 48,
 and a packet without the block says nothing about control. The thermal block (offsets 55 to 83) follows the same rule and
-comes only after a control block. The battery temperature is BATT_T in housekeeping. A battery below 0 degC takes no charge.
+comes only after a control block, and the pointing block (offsets 84 to 88) only after a thermal block. The battery temperature is BATT_T in housekeeping. A battery below 0 degC takes no charge.
 
 EPS_GEN in housekeeping is the sum of the panels. When the battery is full the panels could give more than the craft
 takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-short-craft`.

@@ -78,10 +78,14 @@ class Craft(
      * The onboard control. It turns a simulated body, so it runs only while the attitude and every sensor it works from are
      * simulated too: a phone's readings say nothing about that body, and a phone cannot be turned by simulated wheels.
      */
+    private fun onboardModel(): OnboardModel {
+        val t = vehicle.utcMs; val o = orbit.at(t)
+        return OnboardModel(Sun.position(t) - o.r, MagneticField.inertial(o.r, t), o)
+    }
     private val controlled = listOf(Component.ATTITUDE, Component.GYRO, Component.MAGNETOMETER, Component.SUN_SENSOR).all { uses(it, Source.SIMULATED) }
     init {
         profile.control?.takeIf { controlled }?.let { spec ->
-            vehicle.control = AttitudeControl(spec, profile.vehicle) {
+            vehicle.control = AttitudeControl(spec, profile.vehicle, profile.camera?.let { NadirSpec(it.boresight, it.up) }, ::onboardModel) {
                 val s = simulatedSensors(); fun vec(a: FloatArray) = Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble())
                 val light = vehicle.panelLight.toMutableList()
                 // The sun sensor covers the face without cells.

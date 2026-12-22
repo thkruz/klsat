@@ -189,12 +189,16 @@ class MemoryImageStore : ImageStore {
 /** Readings of the simulated actuators and panels for APID 11. Vectors are body x, y, z; panels are +X, -X, +Y, -Y, +Z, -Z. */
 class VehicleStatus(
     val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>,
-    /** Onboard attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight. */
+    /** Onboard attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight, 4 pointing at the Earth, 5 drifting by command. */
     val controlMode: Int = 0,
     /** Angle between the pointing axis and the Sun as the craft knows it; NaN when it does not. */
     val sunAngleDeg: Float = Float.NaN,
     /** Faces +X, -X, +Y, -Y, +Z, -Z and the inside, degC; null for a craft without a thermal model. */
     val tempC: List<Float>? = null, val heaterOn: Boolean = false,
+    /** What the craft was told to point at, one of [Pointing]. */
+    val pointing: Int = Pointing.OFF,
+    /** Angle between the Earth-facing side and the center of the Earth as the craft knows it; NaN when it does not. */
+    val nadirAngleDeg: Float = Float.NaN,
 )
 
 /** Attitude dynamics and power of a simulated spacecraft. It replaces the flight core's simple power model and needs an [EnvironmentProvider]. */
@@ -213,5 +217,9 @@ interface VehicleModel {
     val batteryC: Double get() = 25.0
     /** Switch a simulated failure on or off; false for an id this craft does not know. */
     fun setFault(id: Int, active: Boolean): Boolean = false
+    /** Whether this craft can turn itself. */
+    val canPoint: Boolean get() = false
+    /** Choose what to point at, one of [Pointing]; false for a target this craft cannot hold. */
+    fun setPointing(target: Int): Boolean = false
     fun status(): VehicleStatus
 }

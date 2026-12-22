@@ -28,7 +28,11 @@ object Opcode {
     const val CLEAR_OVERRIDE = 7
     const val SET_GPS = 8
     const val SET_FAULT = 9
+    const val SET_POINTING = 10
 }
+
+/** Pointing targets of SET_POINTING and APID 11. */
+object Pointing { const val OFF = 0; const val SUN = 1; const val NADIR = 2 }
 
 object Stage { const val ACCEPTED = 1; const val COMPLETED = 2; const val REJECTED = 3 }
 
@@ -119,11 +123,18 @@ sealed class Packet {
         val control: Control? = null,
         /** Null in packets from before the thermal model. The control block always comes with it. */
         val thermal: Thermal? = null,
+        /** Null in packets from before the pointing command. The thermal block always comes with it. */
+        val pointing: PointingState? = null,
     ) : Packet() {
-        init { require(thermal == null || control != null) { "the thermal block follows the control block" } }
+        init {
+            require(thermal == null || control != null) { "the thermal block follows the control block" }
+            require(pointing == null || thermal != null) { "the pointing block follows the thermal block" }
+        }
+        /** [target] is one of [Pointing]; NaN angle = not known. */
+        data class PointingState(val target: Int, val nadirAngleDeg: Float)
         /** Faces +X, -X, +Y, -Y, +Z, -Z and the inside, degC. */
         data class Thermal(val tempC: List<Float>, val heaterOn: Boolean) { init { require(tempC.size == 7) { "thermal block needs 7 temperatures" } } }
-        /** [mode] 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight; [modeReason] see [ModeReason]; NaN angle = not known. */
+        /** [mode] 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight, 4 pointing at the Earth, 5 drifting by command; [modeReason] see [ModeReason]; NaN angle = not known. */
         data class Control(val mode: Int, val modeReason: Int, val sunAngleDeg: Float)
 
         init { require(wheelRpm.size == 3 && dipoleAm2.size == 3 && panelW.size == 6) { "craft status needs 3 wheels, 3 torquers and 6 panels" } }
@@ -193,6 +204,7 @@ object PacketCodec {
     private const val SENS_SOURCES = 6
     private const val CRAFT_FIXED = 12 * 4 + 1
     private const val CRAFT_CONTROL = 1 + 1 + 4
+    private const val CRAFT_POINTING = 1 + 4
     private const val CRAFT_THERMAL = 7 * 4 + 1
     /** APID 10 application data bytes after the secondary header. */
     const val GPS_FIXED = 4 * 4 + 1 + 1 + 1 + 1 + 6 * 4
@@ -231,12 +243,13 @@ object PacketCodec {
                 o.put(packet.source.toByte()); o.putInt(packet.sampleAgeMs.toInt())
                 packet.fieldSources?.forEach { o.put(it.toByte()) }
             }
-            is Packet.CraftStatus -> ByteBuffer.allocate(TM_SECONDARY + CRAFT_FIXED + (if (packet.control != null) CRAFT_CONTROL else 0) + (if (packet.thermal != null) CRAFT_THERMAL else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
+            is Packet.CraftStatus -> ByteBuffer.allocate(TM_SECONDARY + CRAFT_FIXED + (if (packet.control != null) CRAFT_CONTROL else 0) + (if (packet.thermal != null) CRAFT_THERMAL else 0) + (if (packet.pointing != null) CRAFT_POINTING else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 for (v in packet.wheelRpm + packet.dipoleAm2 + packet.panelW) o.putFloat(v)
                 o.put(packet.source.toByte())
                 packet.control?.let { o.put(it.mode.toByte()); o.put(it.modeReason.toByte()); o.putFloat(it.sunAngleDeg) }
                 packet.thermal?.let { t -> t.tempC.forEach { o.putFloat(it) }; o.put(if (t.heaterOn) 1 else 0) }
+                packet.pointing?.let { o.put(it.target.toByte()); o.putFloat(it.nadirAngleDeg) }
             }
             is Packet.Gps -> ByteBuffer.allocate(TM_SECONDARY + GPS_FIXED + (if (packet.net != null) GPS_NET else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
@@ -317,7 +330,8 @@ object PacketCodec {
                 val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
                 Packet.CraftStatus(utc, pb, List(3) { bb.float }, List(3) { bb.float }, List(6) { bb.float }, u8(bb),
                     if (remaining() >= CRAFT_CONTROL) Packet.CraftStatus.Control(u8(bb), u8(bb), bb.float) else null,
-                    if (remaining() >= CRAFT_THERMAL) Packet.CraftStatus.Thermal(List(7) { bb.float }, u8(bb) != 0) else null)
+                    if (remaining() >= CRAFT_THERMAL) Packet.CraftStatus.Thermal(List(7) { bb.float }, u8(bb) != 0) else null,
+                    if (remaining() >= CRAFT_POINTING) Packet.CraftStatus.PointingState(u8(bb), bb.float) else null)
             }
             Apid.GPS -> {
                 need(TM_SECONDARY + GPS_FIXED)

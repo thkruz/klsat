@@ -37,6 +37,20 @@ data class Quat(val x: Double, val y: Double, val z: Double, val w: Double) {
     }
     companion object {
         val IDENTITY = Quat(0.0, 0.0, 0.0, 1.0)
+        /** The rotation that takes [a] to [toA] exactly and [b] as near to [toB] as that allows. */
+        fun fromPairs(a: Vec3, b: Vec3, toA: Vec3, toB: Vec3): Quat {
+            fun axes(p: Vec3, q: Vec3): List<Vec3> { val x = p.unit(); val z = (p cross q).unit(); return listOf(x, z cross x, z) }
+            val f = axes(a, b); val t = axes(toA, toB)
+            // Columns of the rotation matrix, then the usual conversion from the largest of the four parts.
+            fun col(k: (Vec3) -> Double) = t[0] * k(f[0]) + t[1] * k(f[1]) + t[2] * k(f[2])
+            val x = col { it.x }; val y = col { it.y }; val z = col { it.z }; val sum = x.x + y.y + z.z
+            return when {
+                sum > 0 -> Quat(y.z - z.y, z.x - x.z, x.y - y.x, 1 + sum)
+                x.x >= y.y && x.x >= z.z -> Quat(1 + x.x - y.y - z.z, x.y + y.x, x.z + z.x, y.z - z.y)
+                y.y >= z.z -> Quat(x.y + y.x, 1 + y.y - x.x - z.z, y.z + z.y, z.x - x.z)
+                else -> Quat(x.z + z.x, y.z + z.y, 1 + z.z - x.x - y.y, x.y - y.x)
+            }.unit()
+        }
         fun about(axis: Vec3, angle: Double): Quat { val a = axis.unit() * sin(angle / 2); return Quat(a.x, a.y, a.z, cos(angle / 2)) }
     }
 }

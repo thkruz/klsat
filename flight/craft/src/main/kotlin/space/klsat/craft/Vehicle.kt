@@ -1,6 +1,7 @@
 package space.klsat.craft
 
 import space.klsat.core.AttitudeProvider
+import space.klsat.core.Pointing
 import space.klsat.core.SunModel
 import space.klsat.core.VehicleModel
 import space.klsat.core.VehicleStatus
@@ -79,6 +80,8 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         if (active) faults.add(f) else faults.remove(f)
         return true
     }
+    override val canPoint get() = control != null
+    override fun setPointing(target: Int) = control?.aim(target) ?: false
     private val capacityWh get() = if (has(Fault.BATTERY_HALF)) spec.capacityWh / 2 else spec.capacityWh
 
     private var started = false
@@ -221,5 +224,6 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         panelW = panels.map { it.toFloat() }, controlMode = control?.mode ?: AttitudeControl.OFF,
         sunAngleDeg = control?.sunAngleDeg?.toFloat() ?: Float.NaN,
         tempC = (thermal.facesC + thermal.insideC).map { it.toFloat() }, heaterOn = thermal.heaterOn,
+        pointing = control?.target ?: Pointing.OFF, nadirAngleDeg = control?.nadirAngleDeg?.toFloat() ?: Float.NaN,
     )
 }

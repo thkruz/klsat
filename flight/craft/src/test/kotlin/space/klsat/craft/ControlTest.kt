@@ -71,6 +71,56 @@ class ControlTest {
         assertEquals(a.attitude, b.attitude); assertEquals(a.wheelMomentum, b.wheelMomentum)
     }
 
+    private fun Vehicle.trueNadirAngle() = acos((attitude.rotate(base.camera!!.boresight) dot orbit.at(utcMs).r.unit() * -1.0).coerceIn(-1.0, 1.0)) * 180 / PI
+    /** Angle between the top of the picture and the flight direction. */
+    private fun Vehicle.trueTopAngle() = acos((attitude.rotate(base.camera!!.up) dot orbit.at(utcMs).v.unit()).coerceIn(-1.0, 1.0)) * 180 / PI
+
+    @Test fun holdsTheCameraOnTheEarthThroughSunAndShadow() {
+        val v = craft().vehicle; v.run(9000); assertTrue(v.setPointing(Pointing.NADIR)); var t = 0
+        while (v.trueNadirAngle() > 1 && t < 3600) { v.run(10); t += 10 }
+        println("nadir after $t s"); assertTrue(t < 1200, "$t s to turn"); v.run(600)
+        var worst = 0.0; var top = 0.0; var wheel = 0f; var shadow = 0; var lowest = 100.0
+        repeat(1440) {
+            v.run(60); worst = max(worst, v.trueNadirAngle()); top = max(top, v.trueTopAngle()); if (!v.lit()) shadow++
+            wheel = max(wheel, v.status().wheelRpm.maxOf { abs(it) }); lowest = min(lowest, v.socPct)
+        }
+        println("worst nadir angle $worst deg, top $top deg, wheel $wheel rpm, $shadow min of shadow, lowest $lowest %")
+        assertTrue(shadow > 100); assertTrue(worst < 2, "$worst deg off nadir"); assertTrue(top < 3, "$top deg off the flight direction"); assertTrue(wheel < 4000)
+        assertEquals(AttitudeControl.NADIR_POINTING, v.status().controlMode); assertEquals(Pointing.NADIR, v.status().pointing)
+        assertEquals(v.trueNadirAngle(), v.status().nadirAngleDeg.toDouble(), 1.0)
+        assertTrue(v.setPointing(Pointing.SUN)); v.run(1200); while (!v.lit()) v.run(60); v.run(900)
+        assertTrue(v.trueSunAngle() < 5, "${v.trueSunAngle()} deg off the Sun after turning back")
+    }
+
+    @Test fun driftsWithIdleActuatorsWhenAimingIsOff() {
+        val v = craft().vehicle; v.run(9000); val h = v.wheelMomentum; assertTrue(v.setPointing(Pointing.OFF)); v.run(60)
+        assertEquals(AttitudeControl.DRIFT, v.status().controlMode); assertEquals(listOf(0f, 0f, 0f), v.status().dipoleAm2); assertTrue((v.wheelMomentum - h).norm < 1e-6)
+        var fastest = 0.0; var away = 0.0; repeat(1440) { v.run(60); fastest = max(fastest, v.degS()); away = max(away, v.trueSunAngle()) }
+        println("drift: fastest $fastest deg/s, up to $away deg off the Sun, ${v.socPct} %")
+        assertTrue(away > 30, "it still holds the Sun"); assertTrue(fastest < 2, "$fastest deg/s")
+    }
+
+    @Test fun nadirWaitsForTheFirstSunlight() {
+        val inputs = ControlInputs(Vec3.ZERO, Vec3(2e-5, 0.0, 0.0), List(6) { 0.0 }); val o = orbit.at(t0)
+        val c = AttitudeControl(base.control!!, base.vehicle, NadirSpec(base.camera!!.boresight, base.camera!!.up), { OnboardModel(Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), o) }) { inputs }
+        val v = craft().vehicle; assertTrue(c.aim(Pointing.NADIR)); c.step(v, 1.0)
+        assertEquals(AttitudeControl.NO_SUN, c.mode); assertNull(c.nadirAngleDeg); assertEquals(0.0, v.wheelTorqueNm.norm)
+    }
+
+    @Test fun onlyPossibleTargetsAreTaken() {
+        val v = craft().vehicle; assertFalse(v.setPointing(3)); assertFalse(v.setPointing(-1)); assertEquals(Pointing.SUN, v.control!!.target)
+        val blind = craft(base.copy(camera = null)).vehicle; assertFalse(blind.setPointing(Pointing.NADIR)); assertTrue(blind.setPointing(Pointing.OFF))
+        val phone = craft(base.copy(sources = base.sources + (Component.GYRO to Source.NONE))).vehicle; assertFalse(phone.canPoint); assertFalse(phone.setPointing(Pointing.SUN))
+    }
+
+    @Test fun rotationFromTwoDirections() {
+        for (k in 0..40) {
+            val q = Quat.about(Vec3(sin(k * 1.3), cos(k * 0.7), sin(k * 2.1 + 1)), k * 0.16); val a = Vec3(0.3, -0.5, 0.8).unit(); val b = Vec3(1.0, 0.2, -0.1)
+            val found = Quat.fromPairs(a, b, q.rotate(a), q.rotate(b)); val d = q.conjugate() * found
+            assertEquals(1.0, abs(d.w), 1e-9, "turn $k")
+        }
+    }
+
     @Test fun badLimitsAreRefused() {
         assertFailsWith<IllegalArgumentException> { LowBatteryRule(40.0, 30.0) }
         assertFailsWith<IllegalArgumentException> { LowBatteryRule(-1.0, 30.0) }

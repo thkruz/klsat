@@ -217,7 +217,7 @@ class FlightCore(
             "rotation" to config.hasRotation, "camera" to config.hasCamera, "cameraSizes" to config.cameraSizes,
             "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
-            "imageRanges" to true,
+            "imageRanges" to true, "pointing" to (vehicle?.canPoint == true),
         ),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
@@ -506,11 +506,16 @@ class FlightCore(
     /** Reported charge in percent, whatever its source, or null while it is stale or unavailable. */
     private fun chargePct(now: Long): Double? = resolve(0, now).takeIf { it.quality == 0 && !it.effective.isNaN() }?.effective?.toDouble()
 
+    /** Below the charge that a return to NOMINAL needs. */
+    private fun batteryTooLow() = config.lowBattery?.let { r -> chargePct(clock.monoMs())?.let { it < r.nominalFromPct } } ?: false
+
     /** Save the battery without waiting for the ground. The way back to NOMINAL is always a command. */
     private fun checkBattery(now: Long) {
         val rule = config.lowBattery ?: return
         if (mode != 1 || (chargePct(now) ?: return) >= rule.safeBelowPct) return
         mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
+        // The panels are what fills it again.
+        if (vehicle?.canPoint == true) vehicle.setPointing(Pointing.SUN)
         log("low battery: NOMINAL to SAFE")
     }
 
@@ -589,7 +594,8 @@ class FlightCore(
         val v = vehicle?.status() ?: return
         if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2,
             Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg),
-            v.tempC?.let { Packet.CraftStatus.Thermal(it, v.heaterOn) }))
+            v.tempC?.let { Packet.CraftStatus.Thermal(it, v.heaterOn) },
+            if (v.tempC != null) Packet.CraftStatus.PointingState(v.pointing, v.nadirAngleDeg) else null))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {
@@ -631,8 +637,8 @@ class FlightCore(
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
         val op = c.opcode
-        if (op !in 1..8 && !(op == Opcode.SET_FAULT && vehicle != null)) return reject(id, Reason.UNKNOWN_OPCODE)
-        if (op <= 5) {
+        if (op !in 1..8 && !(op == Opcode.SET_FAULT && vehicle != null) && !(op == Opcode.SET_POINTING && vehicle?.canPoint == true)) return reject(id, Reason.UNKNOWN_OPCODE)
+        if (op <= 5 || op == Opcode.SET_POINTING) {
             if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
             if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
         }
@@ -646,7 +652,7 @@ class FlightCore(
                 if (!okShape) return reject(id, Reason.BAD_ARGUMENTS)
                 val interval = if (c.args.size == 3) ((c.args[1].toInt() and 0xFF) shl 8) or (c.args[2].toInt() and 0xFF) else null
                 if (interval != null && interval > ENG_INTERVAL_MAX_S) return reject(id, Reason.BAD_ARGUMENTS)
-                if (m == 1) config.lowBattery?.let { r -> chargePct(clock.monoMs())?.let { if (it < r.nominalFromPct) return reject(id, Reason.LOW_BATTERY) } }
+                if (m == 1 && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
                 verify(id, Stage.ACCEPTED, 0)
                 mode = m; modeReason = ModeReason.COMMAND
                 if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
@@ -712,6 +718,15 @@ class FlightCore(
             Opcode.SET_FAULT -> {
                 // args: u8 fault, u8 active. Only a craft with a vehicle model knows this command.
                 if (c.args.size != 2 || c.args[1].toInt() !in 0..1 || !vehicle!!.setFault(c.args[0].toInt() and 0xFF, c.args[1].toInt() == 1)) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.SET_POINTING -> {
+                // args: u8 target (0 off, 1 Sun, 2 nadir). Not kept across restarts: a restarted craft points at the Sun.
+                if (c.args.size != 1) return reject(id, Reason.BAD_ARGUMENTS)
+                val target = c.args[0].toInt() and 0xFF
+                // Saving the battery comes first until it has recovered.
+                if (target in listOf(Pointing.OFF, Pointing.NADIR) && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
+                if (!vehicle!!.setPointing(target)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
             }
             Opcode.CLEAR_OVERRIDE -> {

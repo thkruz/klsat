@@ -89,6 +89,30 @@ class CraftTest {
         for (bad in listOf(byteArrayOf(0, 1), byteArrayOf(12, 1), byteArrayOf(1, 2), byteArrayOf(1))) assertEquals(Stage.REJECTED to Reason.BAD_ARGUMENTS, send(Opcode.SET_FAULT, *bad))
     }
 
+    @Test fun thePointingCommandTurnsTheCraftAndALowBatteryTurnsItBack() {
+        val r = Rig(); r.core.onText(schedule(600, 600_000)); r.run(3000); var id = 80L
+        fun send(op: Int, vararg a: Byte): Pair<Int, Int> { r.core.onBinary(PacketCodec.encode(Packet.Command(r.clock.utcMs(), ++id, op, a), 0)); return r.last<Packet.Verification>().let { it.stage to it.reason } }
+        val ok = Stage.COMPLETED to Reason.NONE
+        assertEquals(Pointing.SUN, r.last<Packet.CraftStatus>().pointing!!.target)
+        for (t in listOf(0, 1, 2)) { assertEquals(ok, send(Opcode.SET_POINTING, t.toByte())); r.run(1100); assertEquals(t, r.last<Packet.CraftStatus>().pointing!!.target) }
+        for (bad in listOf(byteArrayOf(), byteArrayOf(3), byteArrayOf(1, 0))) assertEquals(Stage.REJECTED to Reason.BAD_ARGUMENTS, send(Opcode.SET_POINTING, *bad))
+        r.core.onText(schedule(600, 600_000)); r.run(1100); assertEquals(Pointing.NADIR, r.last<Packet.CraftStatus>().pointing!!.target, "a new schedule keeps the target")
+        assertEquals(ok, send(Opcode.SET_MODE, 1))
+        send(Opcode.SET_OVERRIDE, 0, *java.nio.ByteBuffer.allocate(6).putFloat(20f).putShort(600).array()); r.run(1100)
+        val s = r.last<Packet.CraftStatus>(); assertEquals(ModeReason.LOW_BATTERY, s.control!!.modeReason); assertEquals(Pointing.SUN, s.pointing!!.target)
+        for (t in listOf(0, 2)) assertEquals(Stage.REJECTED to Reason.LOW_BATTERY, send(Opcode.SET_POINTING, t.toByte())); assertEquals(ok, send(Opcode.SET_POINTING, 1))
+        send(Opcode.CLEAR_OVERRIDE, 0); assertEquals(ok, send(Opcode.SET_POINTING, 2))
+    }
+
+    @Test fun onlyACraftThatCanTurnOffersPointing() {
+        fun offered(r: FlightCore) = ((Json.parse(r.helloJson()) as Map<*, *>)["capabilities"] as Map<*, *>)["pointing"]
+        val r = Rig(); assertEquals(true, offered(r.core))
+        val c = craft(profile.copy(control = null)); val clock = FakeClock(utc0 = profile.epochUtcMs); val sink = Sink()
+        val core = FlightCore(c.config(FlightConfig()), clock, sink, MemoryKeyValueStore(), MemoryImageStore(), null, null, null, environment = c.environment, vehicle = c.vehicle)
+        assertEquals(false, offered(core)); core.onBinary(PacketCodec.encode(Packet.Command(clock.utcMs(), 1, Opcode.SET_POINTING, byteArrayOf(1)), 0))
+        assertEquals(Reason.UNKNOWN_OPCODE, sink.packets.filterIsInstance<Packet.Verification>().last().reason)
+    }
+
     @Test fun theHelloCarriesTheRadioOfTheSharedFixture() {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
         val shared = (Json.parse(file.readText()) as List<*>).map { Json.parse((it as Map<*, *>)["text"] as String) as Map<*, *> }.first { it["craft"] != null }
