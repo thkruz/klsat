@@ -1,6 +1,7 @@
 package space.klsat.craft
 
 import space.klsat.core.Json
+import space.klsat.core.LowBatteryRule
 
 /** Where a component's readings come from. */
 enum class Source {
@@ -31,6 +32,10 @@ data class CraftProfile(
     val tumbleAxis: Vec3, val tumbleDegS: Double,
     val sources: Map<Component, Source>,
     val vehicle: VehicleSpec,
+    /** Null leaves the craft without attitude control. */
+    val control: ControlSpec? = null,
+    /** Battery charge under which the craft drops from NOMINAL to SAFE by itself, and the charge it needs to accept NOMINAL; null has no such rule. */
+    val lowBattery: LowBatteryRule? = null,
 ) {
     companion object {
         /** A profile shipped with the program, or null. */
@@ -47,10 +52,10 @@ data class CraftProfile(
                 require(l != null && l.size == 3) { "$name needs three numbers" }
                 return Vec3(num(l[0], name), num(l[1], name), num(l[2], name))
             }
+            fun positive(v: Any?, name: String) = num(v, name).also { require(it > 0) { "$name must be above zero" } }
             fun vehicle(o: Map<*, *>): VehicleSpec {
                 val body = obj(o["body"], "body"); val wheels = obj(o["wheels"], "wheels"); val power = obj(o["power"], "power")
                 val areas = obj(power["panelAreaM2"], "panelAreaM2")
-                fun positive(v: Any?, name: String) = num(v, name).also { require(it > 0) { "$name must be above zero" } }
                 fun fraction(v: Any?, name: String) = positive(v, name).also { require(it <= 1) { "$name must be at most 1" } }
                 fun notNegative(v: Any?, name: String) = num(v, name).also { require(it >= 0) { "$name must not be negative" } }
                 val inertia = vec(body["inertiaKgM2"], "inertiaKgM2")
@@ -67,6 +72,14 @@ data class CraftProfile(
                     notNegative(power["loadSafeW"], "loadSafeW"), notNegative(power["loadNominalW"], "loadNominalW"),
                 )
             }
+            fun control(c: Map<*, *>): ControlSpec {
+                val axis = vec(c["sunAxis"], "sunAxis"); require(axis.norm > 0) { "sunAxis is zero" }
+                val above = positive(c["detumbleAboveDegS"], "detumbleAboveDegS"); val below = positive(c["pointBelowDegS"], "pointBelowDegS")
+                val slew = positive(c["maxSlewDegS"], "maxSlewDegS")
+                require(below < above && slew < above) { "pointBelowDegS and maxSlewDegS must be under detumbleAboveDegS" }
+                return ControlSpec(axis.unit(), above, below, slew)
+            }
+            fun lowBattery(c: Map<*, *>) = LowBatteryRule(num(c["safeBelowPct"], "safeBelowPct"), num(c["nominalFromPct"], "nominalFromPct"))
             val o = obj(Json.parse(json), "profile")
             require(o["schema"] == "klsat.craft/1") { "unknown profile schema ${o["schema"]}" }
             val orbit = obj(o["orbit"], "orbit"); val tumble = obj(o["tumble"], "tumble"); val given = obj(o["sources"], "sources")
@@ -84,6 +97,7 @@ data class CraftProfile(
             return CraftProfile(
                 id, o["displayName"] as? String ?: id, num(orbit["epochUtcMs"], "epochUtcMs").toLong(),
                 OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources, vehicle(o),
+                (o["control"])?.let { control(obj(it, "control")) }, (o["lowBattery"])?.let { lowBattery(obj(it, "lowBattery")) },
             )
         }
     }

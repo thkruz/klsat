@@ -48,7 +48,9 @@ The desktop simulator has no phone, so `auto` means the model there. The Android
 
 The gyro, accelerometer, magnetometer, sun sensor and pressure sensor share one packet. Each reading in it carries its own source, so a profile can mix phone and simulated sensors.
 
-The cubesat has a mass, three reaction wheels, three magnetorquers, solar panels and a battery, all set in the profile. Gravity and its own small magnetism disturb how it turns, and the panels charge the battery only when they face the Sun. Nothing controls the wheels and magnetorquers yet, so the cubesat tumbles.
+The cubesat has a mass, three reaction wheels, three magnetorquers, solar panels and a battery, all set in the profile. Gravity and its own small magnetism disturb how it turns, and the panels charge the battery only when they face the Sun.
+
+The cubesat looks after itself. After release it stops its tumble with the magnetorquers, then turns two solar panels to the Sun with the reaction wheels and holds them there. It works only from its own simulated sensors, so noise and shadow affect it as they would a real craft. Control is off when a phone supplies the attitude, gyro, magnetometer or sun sensor. Below 30 percent battery it goes to SAFE without waiting for the ground, and it refuses NOMINAL until the battery is back at 40 percent. The profile sets these limits.
 
 If the phone supplies the attitude, turning the phone turns the panels and the simulated sensors with it.
 

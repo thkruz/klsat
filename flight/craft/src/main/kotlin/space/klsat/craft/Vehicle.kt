@@ -62,6 +62,9 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     var dipoleAm2 = Vec3.ZERO
         set(v) { field = v.clamp(spec.torquerMaxDipoleAm2) }
 
+    /** The onboard control, called once a second of mission time; null leaves the actuators to the caller. */
+    var control: AttitudeControl? = null
+
     private var started = false
     /** Mission time of the state. */
     var utcMs = 0L; private set
@@ -88,7 +91,7 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         attitude = Quat.IDENTITY; rate = profile.tumbleAxis * (profile.tumbleDegS * PI / 180); wheelMomentum = Vec3.ZERO
         wheelTorqueNm = Vec3.ZERO; dipoleAm2 = Vec3.ZERO
         socWh = spec.initialSocPct / 100 * spec.capacityWh; loadW = spec.loadSafeW; phoneMono = 0
-        followPhone(); refreshSurroundings(); updatePower(0.0)
+        followPhone(); refreshSurroundings(); updatePower(0.0); control?.reset()
     }
 
     override fun advanceTo(utcMs: Long, mode: Int) {
@@ -96,8 +99,8 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         loadW = if (mode == 1) spec.loadNominalW else spec.loadSafeW
         followPhone()
         while (this.utcMs + STEP_MS <= utcMs) {
-            if (steps % ENV_STEPS == 0L) refreshSurroundings()
             val dt = STEP_MS / 1000.0
+            if (steps % ENV_STEPS == 0L) { refreshSurroundings(); updatePower(0.0); control?.step(this, ENV_STEPS * dt) }
             if (phoneAttitude == null) turn(dt)
             updatePower(dt)
             steps++; this.utcMs += STEP_MS
@@ -166,11 +169,15 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     /** The sensor looks along +Z. */
     override val sunSensorLux get() = SunModel.SUNLIT_LX * sunFraction * attitude.conjugate().rotate(toSun).z.coerceAtLeast(0.0)
 
+    /** Panel power relative to a face square to full sunlight: +X, -X, +Y, -Y, +Z, -Z. Zero for a face without cells. */
+    val panelLight get() = panels.mapIndexed { i, w -> if (spec.panelAreaM2[i] > 0) w / (spec.panelAreaM2[i] * spec.panelEfficiency * SOLAR_W_M2) else 0.0 }
+
     /** Magnetic field in body axes, microtesla. */
     val fieldBodyUt get() = attitude.conjugate().rotate(fieldT) * 1e6
 
     override fun status() = VehicleStatus(
         wheelRpm = (wheelMomentum * (60 / (2 * PI) / spec.wheelInertiaKgM2)).floats(), dipoleAm2 = dipoleAm2.floats(),
-        panelW = panels.map { it.toFloat() },
+        panelW = panels.map { it.toFloat() }, controlMode = control?.mode ?: AttitudeControl.OFF,
+        sunAngleDeg = control?.sunAngleDeg?.toFloat() ?: Float.NaN,
     )
 }

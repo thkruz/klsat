@@ -12,7 +12,11 @@ dependencies {
     api("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation(kotlin("test"))
 }
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // The codec tests read the shared fixtures, so a change there must run them again.
+    inputs.dir(rootProject.file("protocol"))
+}
 
 // The flight core also runs on a desktop, so it must never use Android.
 val checkNoAndroid by tasks.registering {

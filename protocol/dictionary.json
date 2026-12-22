@@ -50,7 +50,9 @@
     "quality": {"0": "GOOD", "1": "STALE", "2": "UNAVAILABLE"},
     "captureState": {"0": "IDLE", "1": "CAPTURING", "2": "STORED", "3": "FAILED"},
     "stage": {"1": "ACCEPTED", "2": "COMPLETED", "3": "REJECTED"},
-    "reason": {"0": "NONE", "1": "UNKNOWN_OPCODE", "2": "BAD_ARGUMENTS", "3": "WRONG_MODE", "4": "NO_CONTACT", "5": "DUPLICATE", "6": "BUSY", "7": "NOT_FOUND", "8": "ENVIRONMENT_UNKNOWN", "9": "HARDWARE_FAILURE"},
+    "controlMode": {"0": "OFF", "1": "DETUMBLE", "2": "SUN_POINTING", "3": "WAIT_FOR_SUN"},
+    "modeReason": {"0": "START", "1": "COMMAND", "2": "LOW_BATTERY"},
+    "reason": {"0": "NONE", "1": "UNKNOWN_OPCODE", "2": "BAD_ARGUMENTS", "3": "WRONG_MODE", "4": "NO_CONTACT", "5": "DUPLICATE", "6": "BUSY", "7": "NOT_FOUND", "8": "ENVIRONMENT_UNKNOWN", "9": "HARDWARE_FAILURE", "10": "LOW_BATTERY"},
     "opcode": {"1": "PING", "2": "SET_MODE", "3": "CAPTURE", "4": "LIST_IMAGES", "5": "GET_IMAGE", "6": "SET_OVERRIDE", "7": "CLEAR_OVERRIDE", "8": "SET_GPS"},
     "scheduleEvent": ["AOS", "LOS", "ECLIPSE_ENTER", "ECLIPSE_EXIT", "PENUMBRA_ENTER", "PENUMBRA_EXIT", "CAPTURE"],
     "gpsState": {"0": "OFF", "1": "PERMISSION_DENIED", "2": "NO_FIX", "3": "FIX_2D", "4": "FIX_3D"},
@@ -85,7 +87,8 @@
     {"order": 8, "id": "PANEL_PY", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face +Y", "since": "apid11"},
     {"order": 9, "id": "PANEL_NY", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -Y", "since": "apid11"},
     {"order": 10, "id": "PANEL_PZ", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face +Z", "since": "apid11"},
-    {"order": 11, "id": "PANEL_NZ", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -Z", "since": "apid11"}
+    {"order": 11, "id": "PANEL_NZ", "unit": "W", "group": "EPS", "part": "eps", "capability": null, "kind": "modeled", "note": "solar panel power, face -Z", "since": "apid11"},
+    {"order": 12, "id": "SUN_ANGLE", "unit": "deg", "group": "ADCS", "part": "adcs", "capability": null, "kind": "modeled", "note": "angle between pointing axis and Sun, as the craft sees it", "since": "apid11 control block"}
   ],
   "gpsChannels": [
     {"order": 0, "id": "GPS_SIM_LAT", "unit": "deg", "group": "GPS", "part": "orbit", "capability": null, "kind": "modeled", "note": "simulated sub-satellite latitude (from the schedule track)", "since": "apid10"},
@@ -108,7 +111,7 @@
   "commandsNote": "Command reference for the handbook. off = byte offset of the argument after the opcode. authKeys name the entries of the position authority table (ground/src/server/positions.ts).",
   "commands": [
     {"opcode":1,"name":"PING","channel":"operator","authKeys":["PING"],"description":"Asks the craft to answer. Changes nothing on board.","rules":"Always allowed by the flight program; in MISSION link mode without contact it is rejected (reason NO_CONTACT) and the ground refuses to send it.","args":[],"completes":"no payload"},
-    {"opcode":2,"name":"SET_MODE","channel":"operator","authKeys":["NOMINAL","SAFE","POWER_SAVE"],"hazardous":true,"hazard":"SAFE (skips scheduled captures) and POWER_SAVE (stops live telemetry between contacts) are hazardous and need the typed confirmation word; NOMINAL is not.","description":"Sets the operating mode of the craft.","rules":"Mode 0, 1 or 2. The interval form is valid for mode 2 only. The mode 2 flag and the interval are kept across restarts.","args":[{"id":"mode","off":0,"type":"u8","values":{"0":"SAFE","1":"NOMINAL","2":"POWER_SAVE"},"min":0,"max":2,"desc":"New mode: 0 SAFE, 1 NOMINAL, 2 POWER_SAVE."},{"id":"engineeringIntervalS","off":1,"type":"u16","optional":true,"unit":"s","min":0,"max":65535,"desc":"POWER_SAVE only: seconds between engineering samples recorded while asleep. 0 means none. Default 600 when omitted."}],"completes":"no payload"},
+    {"opcode":2,"name":"SET_MODE","channel":"operator","authKeys":["NOMINAL","SAFE","POWER_SAVE"],"hazardous":true,"hazard":"SAFE (skips scheduled captures) and POWER_SAVE (stops live telemetry between contacts) are hazardous and need the typed confirmation word; NOMINAL is not.","description":"Sets the operating mode of the craft.","rules":"Mode 0, 1 or 2. The interval form is valid for mode 2 only. The mode 2 flag and the interval are kept across restarts. A craft with a battery rule refuses NOMINAL with LOW_BATTERY until the battery has recovered.","args":[{"id":"mode","off":0,"type":"u8","values":{"0":"SAFE","1":"NOMINAL","2":"POWER_SAVE"},"min":0,"max":2,"desc":"New mode: 0 SAFE, 1 NOMINAL, 2 POWER_SAVE."},{"id":"engineeringIntervalS","off":1,"type":"u16","optional":true,"unit":"s","min":0,"max":65535,"desc":"POWER_SAVE only: seconds between engineering samples recorded while asleep. 0 means none. Default 600 when omitted."}],"completes":"no payload"},
     {"opcode":3,"name":"CAPTURE","channel":"operator","authKeys":["CAPTURE"],"description":"Takes one picture now and stores it on board.","rules":"Requires NOMINAL (rejected WRONG_MODE in SAFE and POWER_SAVE). Asynchronous: accepted at once, completed with the image id or rejected HARDWARE_FAILURE (also after a 10 s timeout). A second CAPTURE while one runs is rejected BUSY.","args":[],"completes":"u16 imageId"},
     {"opcode":4,"name":"LIST_IMAGES","channel":"operator","authKeys":["LIST_IMAGES"],"description":"Asks the craft for the list of stored images. Changes nothing on board.","rules":"Completes with the last 255 images (id, length, CRC-32, capture time).","args":[],"completes":"list of images"},
     {"opcode":5,"name":"GET_IMAGE","channel":"operator","authKeys":["GET_IMAGE"],"description":"Downloads one stored image as image chunk packets (APID 8).","rules":"The ground reassembles the chunks and checks length and CRC-32. It may reissue GET_IMAGE with a new commandId after an interruption. An unknown id is rejected NOT_FOUND.","args":[{"id":"imageId","off":0,"type":"u16","min":1,"max":65535,"desc":"Id of the stored image."}],"completes":"u16 imageId, u16 chunkCount (sent after the last chunk)"},
@@ -216,7 +219,10 @@
       {"id":"PANEL_NY","off":36,"t":"f32","path":"panelW.3","unit":"W","desc":"Power the solar panel on face -Y can give."},
       {"id":"PANEL_PZ","off":40,"t":"f32","path":"panelW.4","unit":"W","desc":"Power the solar panel on face +Z can give."},
       {"id":"PANEL_NZ","off":44,"t":"f32","path":"panelW.5","unit":"W","desc":"Power the solar panel on face -Z can give."},
-      {"id":"source","off":48,"t":"u8","path":"source","enum":"source","desc":"Source of the whole packet: 1 physical, 2 simulated."}
+      {"id":"source","off":48,"t":"u8","path":"source","enum":"source","desc":"Source of the whole packet: 1 physical, 2 simulated."},
+      {"id":"controlMode","off":49,"t":"u8","path":"control.mode","enum":"controlMode","optional":"control","desc":"What the onboard attitude control is doing."},
+      {"id":"modeReason","off":50,"t":"u8","path":"control.modeReason","enum":"modeReason","optional":"control","desc":"Why the operating mode last changed."},
+      {"id":"SUN_ANGLE","off":51,"t":"f32","path":"control.sunAngleDeg","unit":"deg","optional":"control","desc":"Angle between the pointing axis and the Sun as the craft's own sensors give it. NaN while not known."}
     ]}
   }
 }

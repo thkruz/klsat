@@ -1710,5 +1710,73 @@
   "decoded": {
    "error": "short-data"
   }
+ },
+ {
+  "name": "craft-control-pointing",
+  "hex": "080bc060003f000001a28b9985c00044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa000000202013f400000",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 96,
+   "utcMs": 1797638424000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 2,
+    "modeReason": 1,
+    "sunAngleDeg": 0.75
+   }
+  }
+ },
+ {
+  "name": "craft-control-low-battery",
+  "hex": "080bc061003f000001a28b9989a80044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa000000201027fc00000",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 97,
+   "utcMs": 1797638425000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 1,
+    "modeReason": 2,
+    "sunAngleDeg": null
+   }
+  }
  }
 ]

@@ -203,7 +203,7 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 | Opcode | Name | Arguments | Rules |
 |---|---|---|---|
 | 1 | PING | none | always allowed |
-| 2 | SET_MODE | `u8 mode`, or for mode 2 optionally `u8 mode`, `u16 engineeringIntervalS` | mode 0, 1 or 2; the interval form is valid for mode 2 only, 0 to 65535 s, the u16 limit (0 = no engineering samples), kept across restarts; the mode 2 flag is kept across restarts too |
+| 2 | SET_MODE | `u8 mode`, or for mode 2 optionally `u8 mode`, `u16 engineeringIntervalS` | mode 0, 1 or 2; the interval form is valid for mode 2 only, 0 to 65535 s, the u16 limit (0 = no engineering samples), kept across restarts; the mode 2 flag is kept across restarts too; mode 1 may be refused with reason 10, see Low battery |
 | 3 | CAPTURE | none | requires NOMINAL |
 | 4 | LIST_IMAGES | none | |
 | 5 | GET_IMAGE | `u16 imageId` | |
@@ -215,6 +215,13 @@ A commandId already seen (kept across restarts, last 256) is answered with its s
 verification and has no second effect. In MISSION link mode, operator commands (1 to 5) are
 rejected without contact; the ground refuses to send them and the flight refuses to act on them.
 Instructor commands (6, 7, 8) ignore contact.
+
+### Low battery
+
+A craft may carry a battery rule with two limits. When BATT_SOC (the effective value, whatever its source) falls below
+the lower limit in NOMINAL, the craft goes to SAFE by itself, in contact or not. It never returns by itself: the ground
+commands NOMINAL. Below the upper limit it refuses that command with reason 10. The rule does nothing while BATT_SOC is
+stale or unavailable. A craft without the rule changes mode only on command. KLSAT-2 uses 30 and 40 percent.
 
 ### Power save (mode 2)
 
@@ -320,7 +327,7 @@ packet summaries or subsystem rows.
 
 Actuators and solar panels of a craft that models them. Added without a version change: an older decoder rejects APID 11
 as unknown. Sent at 1 Hz while the link is live, not recorded during loss of signal. Application data after the secondary
-header, 49 bytes:
+header, 49 bytes, or 55 with the control block:
 
 | Offset | Type | Field |
 |---|---|---|
@@ -328,6 +335,12 @@ header, 49 bytes:
 | 12 | 3 x f32 | magnetorquer dipole x, y, z, A m^2, body axes |
 | 24 | 6 x f32 | solar panel power +X, -X, +Y, -Y, +Z, -Z, W |
 | 48 | u8 | source: 1 physical, 2 simulated |
+| 49 | u8 | attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight |
+| 50 | u8 | why the operating mode last changed: 0 start of the flight program, 1 command, 2 low battery |
+| 51 | f32 | angle between the pointing axis and the Sun, deg, as the craft's own sensors give it; NaN while not known |
+
+The control block (offsets 49 to 54) was added without a version change: an older decoder ignores the bytes after 48,
+and a packet without the block says nothing about control.
 
 EPS_GEN in housekeeping is the sum of the panels. When the battery is full the panels could give more than the craft
 takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-short-craft`.
@@ -337,7 +350,7 @@ takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-sho
 `u32 commandId`, `u8 stage` (1 accepted, 2 completed, 3 rejected), `u8 reason`, then payload.
 
 Reasons: 0 none, 1 unknown opcode, 2 bad arguments, 3 wrong mode, 4 no contact, 5 duplicate,
-6 busy, 7 not found, 8 environment unknown, 9 hardware failure.
+6 busy, 7 not found, 8 environment unknown, 9 hardware failure, 10 low battery.
 
 Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `completed`:
 

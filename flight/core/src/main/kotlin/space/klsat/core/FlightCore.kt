@@ -25,12 +25,19 @@ data class FlightConfig(
     val gpsSource: Int = 1,
     /** Spacecraft named in hello; null leaves it out. */
     val craftId: String? = null, val craftName: String? = null,
+    /** Null leaves every mode change to the ground. */
+    val lowBattery: LowBatteryRule? = null,
     val hasLight: Boolean = false, val hasPressure: Boolean = false, val hasProximity: Boolean = false,
     val hasAccel: Boolean = false, val hasGyro: Boolean = false, val hasMag: Boolean = false,
     val hasGps: Boolean = false,
     /** Phone make and model for hello (android.os.Build.MANUFACTURER and MODEL, nothing else); null reports no device. */
     val deviceManufacturer: String? = null, val deviceModel: String? = null,
 )
+
+/** Battery rule of the onboard software, in percent of charge as the craft reports it (BATT_SOC). */
+data class LowBatteryRule(val safeBelowPct: Double, val nominalFromPct: Double) {
+    init { require(safeBelowPct in 0.0..100.0 && nominalFromPct in safeBelowPct..100.0) { "low battery limits must satisfy 0 <= safeBelowPct <= nominalFromPct <= 100" } }
+}
 
 object Policy { const val PHYSICAL = 0; const val SIMULATED = 1; const val AUTO = 2; const val OVERRIDE = 3 }
 
@@ -138,6 +145,8 @@ class FlightCore(
 
     // --- state ---
     var mode = 0; private set
+    /** Why the mode last changed, see [ModeReason]. */
+    var modeReason = ModeReason.START; private set
     /** Seconds between engineering samples while asleep in power save; 0 = none. Persisted. */
     var engineeringIntervalS = ENG_INTERVAL_DEFAULT_S; private set
     var contact = 1; private set
@@ -259,6 +268,7 @@ class FlightCore(
         updateGps()
         pollCapture(now)
         pollBattery()
+        checkBattery(now)
         if (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) dumpRecorder()
         if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
         while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); emitCraftStatus(lag); nextHk += HK_PERIOD_MS }
@@ -466,6 +476,17 @@ class FlightCore(
         upd(0, s.levelPct); upd(1, s.volts); upd(2, s.amps); upd(3, s.tempC)
     }
 
+    /** Reported charge in percent, whatever its source, or null while it is stale or unavailable. */
+    private fun chargePct(now: Long): Double? = resolve(0, now).takeIf { it.quality == 0 && !it.effective.isNaN() }?.effective?.toDouble()
+
+    /** Save the battery without waiting for the ground. The way back to NOMINAL is always a command. */
+    private fun checkBattery(now: Long) {
+        val rule = config.lowBattery ?: return
+        if (mode != 1 || (chargePct(now) ?: return) >= rule.safeBelowPct) return
+        mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
+        log("low battery: NOMINAL to SAFE")
+    }
+
     private fun simValue(i: Int): Float {
         if (vehicle != null) return when (i) {
             0 -> vehicle.socPct; 1 -> vehicle.volts; 2 -> vehicle.amps; 3 -> 25.0; 4 -> vehicle.generationW; 5 -> vehicle.loadW; else -> vehicle.sunSensorLux
@@ -548,7 +569,8 @@ class FlightCore(
 
     private fun emitCraftStatus(lagMs: Long) {
         val v = vehicle?.status() ?: return
-        if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2))
+        if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2,
+            Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg)))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {
@@ -604,8 +626,9 @@ class FlightCore(
                 if (!okShape) return reject(id, Reason.BAD_ARGUMENTS)
                 val interval = if (c.args.size == 3) ((c.args[1].toInt() and 0xFF) shl 8) or (c.args[2].toInt() and 0xFF) else null
                 if (interval != null && interval > ENG_INTERVAL_MAX_S) return reject(id, Reason.BAD_ARGUMENTS)
+                if (m == 1) config.lowBattery?.let { r -> chargePct(clock.monoMs())?.let { if (it < r.nominalFromPct) return reject(id, Reason.LOW_BATTERY) } }
                 verify(id, Stage.ACCEPTED, 0)
-                mode = m
+                mode = m; modeReason = ModeReason.COMMAND
                 if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
                 kv.putString(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
                 refreshModel()

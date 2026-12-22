@@ -70,6 +70,23 @@ class Craft(
         return (x - Math.floor(x)) * 2 - 1
     }
 
+    /**
+     * The onboard control. It turns a simulated body, so it runs only while the attitude and every sensor it works from are
+     * simulated too: a phone's readings say nothing about that body, and a phone cannot be turned by simulated wheels.
+     */
+    private val controlled = listOf(Component.ATTITUDE, Component.GYRO, Component.MAGNETOMETER, Component.SUN_SENSOR).all { uses(it, Source.SIMULATED) }
+    init {
+        profile.control?.takeIf { controlled }?.let { spec ->
+            vehicle.control = AttitudeControl(spec, profile.vehicle) {
+                val s = simulatedSensors(); fun vec(a: FloatArray) = Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble())
+                val light = vehicle.panelLight.toMutableList()
+                // The sun sensor covers the face without cells.
+                if (profile.vehicle.panelAreaM2[4] == 0.0) light[4] = s.lightLux!! / SunModel.SUNLIT_LX.toDouble()
+                ControlInputs(vec(s.gyro!!), vec(s.mag!!) * 1e-6, light)
+            }
+        }
+    }
+
     /** What the model's sensors read now, in the body frame and the units of the Sensors packet. */
     fun simulatedSensors(): SensorsSample {
         val t = vehicle.utcMs
@@ -132,7 +149,7 @@ class Craft(
         // One simulated field is enough to stop an older ground from taking the packet for measured.
         sensorsSource = if (1 in sensorSources && 2 !in sensorSources) 1 else 2, sensorSources = sensorSources,
         gpsSource = if (uses(Component.GPS, Source.PHONE)) 1 else 2,
-        craftId = profile.id, craftName = profile.displayName,
+        lowBattery = profile.lowBattery, craftId = profile.id, craftName = profile.displayName,
         hasLight = has(Component.SUN_SENSOR), hasPressure = has(Component.PRESSURE), hasProximity = false,
         hasAccel = has(Component.ACCELEROMETER), hasGyro = has(Component.GYRO), hasMag = has(Component.MAGNETOMETER),
     )

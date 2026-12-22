@@ -74,7 +74,7 @@ class CraftTest {
     }
 
     @Test fun simulatedSensorsAreInOrbit() {
-        val c = craft(); val t0 = profile.epochUtcMs; c.vehicle.reset(t0)
+        val c = craft(profile.copy(control = null)); val t0 = profile.epochUtcMs; c.vehicle.reset(t0) // left to tumble
         fun norm(a: FloatArray) = sqrt(a.sumOf { (it * it).toDouble() })
         fun read(s: Int): SensorsSample { c.vehicle.advanceTo(t0 + s * 1000L, 0); return c.sensors!!.sample()!! }
         assertEquals(0f, read(100).lightLux, "dark in umbra")

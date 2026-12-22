@@ -42,7 +42,11 @@ object Reason {
     const val NOT_FOUND = 7
     const val ENVIRONMENT_UNKNOWN = 8
     const val HARDWARE_FAILURE = 9
+    const val LOW_BATTERY = 10
 }
+
+/** Why the operating mode last changed (APID 11). */
+object ModeReason { const val START = 0; const val COMMAND = 1; const val LOW_BATTERY = 2 }
 
 /** Channel source: 0 none, 1 physical, 2 simulated. Policy: 0 PHYSICAL, 1 SIMULATED, 2 AUTO, 3 OVERRIDE. Quality: 0 good, 1 stale, 2 unavailable. */
 data class ChannelReading(
@@ -110,7 +114,12 @@ sealed class Packet {
     data class CraftStatus(
         override val utcMs: Long, val playback: Boolean,
         val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>, val source: Int,
+        /** Null in packets from before the onboard control. */
+        val control: Control? = null,
     ) : Packet() {
+        /** [mode] 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight; [modeReason] see [ModeReason]; NaN angle = not known. */
+        data class Control(val mode: Int, val modeReason: Int, val sunAngleDeg: Float)
+
         init { require(wheelRpm.size == 3 && dipoleAm2.size == 3 && panelW.size == 6) { "craft status needs 3 wheels, 3 torquers and 6 panels" } }
         override val apid get() = Apid.CRAFT_STATUS
     }
@@ -177,6 +186,7 @@ object PacketCodec {
     /** Trailing source codes of APID 2, one u8 per field. Absent in older packets. */
     private const val SENS_SOURCES = 6
     private const val CRAFT_FIXED = 12 * 4 + 1
+    private const val CRAFT_CONTROL = 1 + 1 + 4
     /** APID 10 application data bytes after the secondary header. */
     const val GPS_FIXED = 4 * 4 + 1 + 1 + 1 + 1 + 6 * 4
     /** Trailing network position block of APID 10: u8 state and five f32. Absent in older packets. */
@@ -214,10 +224,11 @@ object PacketCodec {
                 o.put(packet.source.toByte()); o.putInt(packet.sampleAgeMs.toInt())
                 packet.fieldSources?.forEach { o.put(it.toByte()) }
             }
-            is Packet.CraftStatus -> ByteBuffer.allocate(TM_SECONDARY + CRAFT_FIXED).order(ByteOrder.BIG_ENDIAN).also { o ->
+            is Packet.CraftStatus -> ByteBuffer.allocate(TM_SECONDARY + CRAFT_FIXED + (if (packet.control != null) CRAFT_CONTROL else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 for (v in packet.wheelRpm + packet.dipoleAm2 + packet.panelW) o.putFloat(v)
                 o.put(packet.source.toByte())
+                packet.control?.let { o.put(it.mode.toByte()); o.put(it.modeReason.toByte()); o.putFloat(it.sunAngleDeg) }
             }
             is Packet.Gps -> ByteBuffer.allocate(TM_SECONDARY + GPS_FIXED + (if (packet.net != null) GPS_NET else 0)).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
@@ -296,7 +307,8 @@ object PacketCodec {
             Apid.CRAFT_STATUS -> {
                 need(TM_SECONDARY + CRAFT_FIXED)
                 val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
-                Packet.CraftStatus(utc, pb, List(3) { bb.float }, List(3) { bb.float }, List(6) { bb.float }, u8(bb))
+                Packet.CraftStatus(utc, pb, List(3) { bb.float }, List(3) { bb.float }, List(6) { bb.float }, u8(bb),
+                    if (remaining() >= CRAFT_CONTROL) Packet.CraftStatus.Control(u8(bb), u8(bb), bb.float) else null)
             }
             Apid.GPS -> {
                 need(TM_SECONDARY + GPS_FIXED)

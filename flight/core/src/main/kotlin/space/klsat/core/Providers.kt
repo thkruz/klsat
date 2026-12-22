@@ -161,7 +161,13 @@ class MemoryImageStore : ImageStore {
 }
 
 /** Readings of the simulated actuators and panels for APID 11. Vectors are body x, y, z; panels are +X, -X, +Y, -Y, +Z, -Z. */
-class VehicleStatus(val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>)
+class VehicleStatus(
+    val wheelRpm: List<Float>, val dipoleAm2: List<Float>, val panelW: List<Float>,
+    /** Onboard attitude control: 0 off, 1 detumbling, 2 pointing at the Sun, 3 waiting for sunlight. */
+    val controlMode: Int = 0,
+    /** Angle between the pointing axis and the Sun as the craft knows it; NaN when it does not. */
+    val sunAngleDeg: Float = Float.NaN,
+)
 
 /** Attitude dynamics and power of a simulated spacecraft. It replaces the flight core's simple power model and needs an [EnvironmentProvider]. */
 interface VehicleModel {
