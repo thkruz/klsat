@@ -26,9 +26,9 @@ class CameraTest {
         assertEquals(1.0, v.look.norm, 1e-12); assertEquals(1.0, v.up.norm, 1e-12); assertEquals(0.0, v.look dot v.up, 1e-12)
         // Back to inertial and body axes: the mounting of the profile.
         val back = q.conjugate().rotate(Frames.toInertial(v.look, utc))
-        assertTrue((back - Vec3(-1.0, 0.0, 0.0)).norm < 1e-12, "$back")
+        assertTrue((back - Vec3(-1.0, -1.0, 0.0).unit()).norm < 1e-12, "$back")
         // The angle to the Earth's center is the same in every frame.
-        val inertial = q.rotate(Vec3(-1.0, 0.0, 0.0)); val down = Frames.toInertial(v.positionKm, utc).unit() * -1.0
+        val inertial = q.rotate(Vec3(-1.0, -1.0, 0.0).unit()); val down = Frames.toInertial(v.positionKm, utc).unit() * -1.0
         assertEquals(acos(inertial dot down), acos(v.look dot (v.positionKm.unit() * -1.0)), 1e-9)
     }
 

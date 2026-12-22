@@ -78,7 +78,7 @@ For each picture it sends an HTTP POST with this JSON, and expects status 200 wi
 | `fovDeg` | Angle over the height of the picture |
 | `width`, `height` | Size in pixels |
 
-If the renderer does not answer, the capture fails; the test pattern does not take its place. The cubesat keeps its panels to the Sun, so its camera sees sunlit ground for about 20 minutes of each orbit and space for much of the rest.
+If the renderer does not answer, the capture fails; the test pattern does not take its place. KLSAT-2 keeps its panels to the Sun and its camera looks the opposite way, so it sees sunlit ground for about 20 minutes of each orbit, and the horizon or space for most of the rest.
 
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
