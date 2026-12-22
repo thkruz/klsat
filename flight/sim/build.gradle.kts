@@ -16,4 +16,7 @@ application { mainClass.set("space.klsat.sim.MainKt") }
 dependencies {
     implementation(project(":flight:core"))
     implementation(project(":flight:craft"))
+    testImplementation(kotlin("test"))
 }
+
+tasks.test { useJUnitPlatform() }
