@@ -48,6 +48,7 @@ class FlightCore(
     private val sensors: SensorsProvider? = null,
     private val gps: GpsProvider? = null,
     private val netPos: NetPosProvider? = null,
+    private val environment: EnvironmentProvider? = null,
 ) {
     companion object {
         const val STALE_MS = 5000L
@@ -77,6 +78,8 @@ class FlightCore(
         /** Index of the sun sensor channel in housekeeping. */
         const val SUN_CHANNEL = 6
         const val CHANNEL_COUNT = 7
+        /** Longest stretch of mission time integrated with one sun state when an [EnvironmentProvider] supplies it. */
+        const val ENVIRONMENT_STEP_S = 10.0
     }
 
     /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
@@ -274,8 +277,15 @@ class FlightCore(
         try { netPos?.setActive(false) } catch (e: Exception) { log("network position provider: ${e.message}") }
     }
 
-    /** Simulated orbit position at the current mission time, or null without a schedule track or after the schedule expired. */
+    /** Mission time as UTC: the schedule's clock at its rate, or the real clock without a schedule. It keeps running after the schedule expires. */
+    @Synchronized fun missionUtcMs(): Long {
+        val s = schedule ?: return clock.utcMs()
+        return s.startUtcMs + ((clock.monoMs() - t0Mono) * s.rate).toLong()
+    }
+
+    /** Simulated orbit position now: from the environment, else from the schedule track (null without one or after the schedule expired). */
     private fun simPosition(): OrbitPosition? {
+        if (environment != null) return environment.position(missionUtcMs())
         val s = schedule ?: return null
         if (expired) return null
         return s.track?.at(missionS)
@@ -367,6 +377,7 @@ class FlightCore(
         contact = if (s.initialContact) 1 else 0; sun = s.initialSun; linkMode = s.linkMode
         power = s.power; socWh = power.initialSocPct.coerceIn(0.0, 100.0) * power.capacityWh / 100.0
         lastTick = now
+        environment?.let { sun = it.sun(s.startUtcMs) }
         refreshModel()
         missionId = s.missionId
         sink.sendText(Json.write(linkedMapOf("type" to "schedule_ack", "missionId" to s.missionId)))
@@ -383,22 +394,38 @@ class FlightCore(
         socWh = (socWh + (genW - loadW) * simS / 3600.0).coerceIn(0.0, power.capacityWh)
     }
 
+    /** Integrate power over [simS] mission seconds from [fromUtcMs], following the environment's sunlight when there is one. */
+    private fun integrateSpan(fromUtcMs: Long, simS: Double) {
+        if (environment == null) return integrate(simS)
+        if (simS <= 0) return
+        val n = Math.ceil(simS / ENVIRONMENT_STEP_S).toInt(); val h = simS / n
+        for (i in 0 until n) { sun = environment.sun(fromUtcMs + ((i + 0.5) * h * 1000).toLong()); integrate(h) }
+        sun = environment.sun(fromUtcMs + (simS * 1000).toLong())
+        refreshModel()
+    }
+
     private fun advanceModel(now: Long) {
         val s = schedule
-        if (s == null) { integrate((now - lastTick) / 1000.0); return }
-        if (expired) return
+        if (s == null) { val dt = (now - lastTick) / 1000.0; integrateSpan(clock.utcMs() - (dt * 1000).toLong(), dt); return }
         val target = (now - t0Mono) / 1000.0 * s.rate
+        if (expired) {
+            // The plan has run out, but a craft that owns its environment stays in orbit.
+            if (environment != null) { integrateSpan(s.startUtcMs + (missionS * 1000).toLong(), target - missionS); missionS = target }
+            return
+        }
         val cap = minOf(target, s.validForS)
+        fun advanceTo(tS: Double) = integrateSpan(s.startUtcMs + (missionS * 1000).toLong(), tS - missionS)
         while (eventIdx < s.events.size && s.events[eventIdx].tS <= cap) {
             val e = s.events[eventIdx++]
-            integrate(e.tS - missionS); missionS = maxOf(missionS, e.tS)
+            advanceTo(e.tS); missionS = maxOf(missionS, e.tS)
             applyEvent(e.kind)
         }
-        integrate(cap - missionS); missionS = cap
-        if (target >= s.validForS) { expired = true; contact = 2; sun = 3; refreshModel() }
+        advanceTo(cap); missionS = cap
+        if (target >= s.validForS) { expired = true; contact = 2; if (environment == null) sun = 3; refreshModel() }
     }
 
     private fun applyEvent(kind: String) {
+        if (environment != null && (kind.startsWith("ECLIPSE") || kind.startsWith("PENUMBRA"))) return
         when (kind) {
             "AOS" -> { contact = 1; passId++ }
             "LOS" -> contact = 0

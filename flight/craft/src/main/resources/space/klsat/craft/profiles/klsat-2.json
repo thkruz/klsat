@@ -1,0 +1,23 @@
+{
+ "schema": "klsat.craft/1",
+ "id": "klsat-2",
+ "displayName": "KLSAT-2",
+ "note": "Fictional simulated cubesat. The orbit starts on the state that SGP4 gives for the KLSAT demo elements at their epoch, so ground predictions made from those elements start out right and drift.",
+ "orbit": {
+  "epochUtcMs": 1797638400000,
+  "positionKm": [-1461.4392202008657, 4015.271257407251, 5387.381291669464],
+  "velocityKmS": [-7.1557667365374265, -2.6044860954518247, 0.0]
+ },
+ "tumble": { "axis": [0.8, 0.6, 0.0], "rateDegS": 0.5 },
+ "sources": {
+  "attitude": "auto",
+  "gyro": "auto",
+  "accelerometer": "auto",
+  "magnetometer": "auto",
+  "sunSensor": "auto",
+  "pressure": "none",
+  "gps": "simulated",
+  "camera": "auto",
+  "battery": "simulated"
+ }
+}

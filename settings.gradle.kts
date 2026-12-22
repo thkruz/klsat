@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { mavenCentral() }
 }
 rootProject.name = "klsat"
-include(":flight:core", ":flight:sim")
+include(":flight:core", ":flight:craft", ":flight:sim")

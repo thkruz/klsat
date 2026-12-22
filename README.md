@@ -1,11 +1,12 @@
 # KLSAT
 
-Flight software core, desktop simulator and wire protocol for KLSAT-1, a classroom spacecraft simulator.
+Flight software core, desktop simulator and wire protocol for KLSAT, a classroom spacecraft simulator.
 
 | Folder | What it holds |
 |---|---|
 | `flight/core` | Spacecraft state, command validation, duplicate handling, power, schedules, telemetry and the packet codec. Plain Kotlin, no Android. |
-| `flight/sim` | The flight core as a desktop program, with simulated sensors and camera |
+| `flight/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
+| `flight/sim` | The flight core as a desktop program |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
 
 The Android app that runs the same core on a phone is a separate, private project.
@@ -23,6 +24,31 @@ Start a KLGS ground server on the same computer with `KLSAT_DEV_TOKEN=dev`, then
 ```sh
 ./gradlew -q :flight:sim:run --args="--host localhost --token dev"
 ```
+
+## Choose a spacecraft
+
+Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit taken from the ground's schedule.
+
+`--craft klsat-2` runs a cubesat in orbit. It calculates its own position, sunlight and magnetic field, so it keeps flying when the ground's schedule runs out. The ground still predicts from its own elements, and the two drift apart by several kilometers over a few days.
+
+```sh
+./gradlew -q :flight:sim:run --args="--host localhost --token dev --craft klsat-2"
+```
+
+`--craft` also takes the path of a profile file. Start from [klsat-2.json](flight/craft/src/main/resources/space/klsat/craft/profiles/klsat-2.json). Each component in `sources` has one of these values:
+
+| Source | Meaning |
+|---|---|
+| `simulated` | Always the model |
+| `phone` | Always the phone. Without that hardware the component reports nothing; it never falls back to the model. |
+| `auto` | The phone if it has the hardware, otherwise the model |
+| `none` | Not fitted |
+
+The desktop simulator has no phone, so `auto` means the model there. The Android app does not use profiles yet.
+
+The gyro, accelerometer, magnetometer, sun sensor and pressure sensor share one packet with one source flag. A profile that mixes phone and simulated sensors in that packet is refused.
+
+The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.
 
 ## Protocol changes
 

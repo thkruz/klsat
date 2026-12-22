@@ -94,6 +94,17 @@ interface NetPosProvider {
     fun setActive(active: Boolean)
 }
 
+/**
+ * The craft's own surroundings, for a simulated spacecraft that owns its orbit. With one, the core takes position and
+ * sunlight from here; the ground track and the eclipse events of the schedule, which are the ground's prediction, are ignored.
+ * Times are mission time, UTC milliseconds. Must not block or throw for any time a schedule can reach.
+ */
+interface EnvironmentProvider {
+    fun position(utcMs: Long): OrbitPosition
+    /** 0 umbra, 1 penumbra, 2 sunlit. */
+    fun sun(utcMs: Long): Int
+}
+
 sealed class CaptureResult {
     class Success(val jpeg: ByteArray) : CaptureResult()
     class Failure(val message: String) : CaptureResult()

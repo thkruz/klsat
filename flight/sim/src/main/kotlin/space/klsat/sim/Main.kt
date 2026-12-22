@@ -1,6 +1,8 @@
 package space.klsat.sim
 
 import space.klsat.core.*
+import space.klsat.craft.Craft
+import space.klsat.craft.CraftProfile
 import java.io.File
 import java.net.URLEncoder
 import java.util.Properties
@@ -168,10 +170,17 @@ class SimPowerPlatform(
 fun main(args: Array<String>) {
     var host = "localhost"; var port = 8787; var token = System.getenv("KLSAT_DEV_TOKEN") ?: ""
     var captureDelayMs = 0L
+    var profile: CraftProfile? = null
     var ps = PowerSaveConfig()
     var i = 0
     while (i < args.size) {
         when (args[i]) {
+            // A bundled profile name, or the path of a profile file. Without it the simulator is KLSAT-1 on its bench.
+            "--craft" -> {
+                val name = args[++i]
+                profile = try { CraftProfile.bundled(name) ?: CraftProfile.parse(File(name).readText()) }
+                catch (e: Exception) { System.err.println("bad craft $name: ${e.message}"); System.exit(2); null }
+            }
             "--host" -> host = args[++i]
             "--port" -> port = args[++i].toInt()
             "--token" -> token = args[++i]
@@ -190,18 +199,23 @@ fun main(args: Array<String>) {
     val clock = SystemFlightClock()
     val sink = SocketSink()
     var coreRef: FlightCore? = null
-    val core = FlightCore(
-        FlightConfig(target = "sim", hasBattery = false, hasBatteryCurrent = false, hasRotation = true, hasCamera = true,
-            batteryDefaultPolicy = Policy.SIMULATED, attitudeSource = 2, sensorsSource = 2,
-            hasLight = true, hasPressure = true, hasProximity = true, hasAccel = true, hasGyro = true, hasMag = true, hasGps = true,
-            deviceManufacturer = "KLSAT", deviceModel = "Simulator"),
-        clock, sink, FileKeyValueStore(File(".klsat-sim/kv.properties")), MemoryImageStore(),
-        ResourceCamera(captureDelayMs), null, SimAttitude(clock), log,
+    val bench = FlightConfig(target = "sim", hasBattery = false, hasBatteryCurrent = false, hasRotation = true, hasCamera = true,
+        batteryDefaultPolicy = Policy.SIMULATED, attitudeSource = 2, sensorsSource = 2,
+        hasLight = true, hasPressure = true, hasProximity = true, hasAccel = true, hasGyro = true, hasMag = true, hasGps = true,
+        deviceManufacturer = "KLSAT", deviceModel = "Simulator")
+    val kv = FileKeyValueStore(File(".klsat-sim/kv.properties"))
+    val camera = ResourceCamera(captureDelayMs)
+    val craft = profile?.let { p -> Craft(p, clock, { coreRef?.missionUtcMs() ?: clock.utcMs() }, simulatedCamera = camera) }
+    val core = if (craft != null) FlightCore(
+        craft.config(bench), clock, sink, kv, MemoryImageStore(), craft.camera, craft.battery, craft.attitude, log,
+        craft.sensors, craft.gps, craft.netPos, craft.environment,
+    ) else FlightCore(
+        bench, clock, sink, kv, MemoryImageStore(), camera, null, SimAttitude(clock), log,
         SimSensors(clock) { coreRef?.sun ?: 2 }, SimGps(clock), SimNetPos(clock),
     )
     coreRef = core
     val url = "ws://$host:$port/flight?token=" + URLEncoder.encode(token, "UTF-8")
-    log("klsat sim, protocol v${Build.PROTOCOL_VERSION}, boot ${core.bootCount}, target $host:$port")
+    log("klsat sim, protocol v${Build.PROTOCOL_VERSION}, boot ${core.bootCount}, target $host:$port" + (craft?.let { ", craft ${it.profile.displayName}, sources ${it.inUse}" } ?: ""))
     val platform = SimPowerPlatform(core, sink, url, clock, log, File(".klsat-sim/power-save.csv"))
     platform.controller = PowerSaveController(core, clock, platform, ps)
     Runtime.getRuntime().addShutdownHook(Thread { platform.stopAll() })
