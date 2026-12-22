@@ -4,7 +4,7 @@
   "controlMessages": {
     "note": "JSON text messages; see PROTOCOL.md, Control messages. No protocol version change.",
     "toGround": ["hello", "schedule_ack", "contact_request", "sleep_notice"],
-    "toFlight": ["paired", "schedule", "contact_instruction"]
+    "toFlight": ["paired", "schedule", "contact_instruction", "playback_ack"]
   },
   "protocolsAccepted": [1, 2],
   "apids": {

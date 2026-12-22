@@ -70,13 +70,12 @@ class FlightCore(
 
     companion object {
         const val STALE_MS = 5000L
+        /** Frames recorded during loss of signal, for housekeeping and for sensors each. */
         const val RECORDER_MAX = 600
         const val CMD_HISTORY = 256
         /** A capture with no result after this long (core clock) is abandoned and rejected as a hardware failure. */
         const val CAPTURE_TIMEOUT_MS = 10_000L
         const val HK_PERIOD_MS = 1000L
-        /** Sensors frames recorded during loss of signal; a recorder of its own, apart from the 600 housekeeping frames. */
-        const val SENSOR_RECORDER_MAX = 600
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
         const val ATT_PERIOD_MAX_MS = 2000L
@@ -114,8 +113,9 @@ class FlightCore(
 
     private val seq = SequenceCounters()
     private val cmdLog = LinkedHashMap<Long, Final>()
-    private val recorder = ArrayDeque<Packet.Housekeeping>()
-    private val sensorRecorder = ArrayDeque<Packet.Sensors>()
+    private val recorder = Recorder(RECORDER_MAX)
+    /** The ground said in its last `paired` that it confirms recorded frames. */
+    private var playbackAck = false
 
     // --- contact handshake and power save (decisions live in PowerSaveController) ---
     private var instruction: ContactInstruction? = null
@@ -144,7 +144,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -158,7 +158,7 @@ class FlightCore(
     var captureState = 0; private set
     var bootCount = 0; private set
     var missionId: String? = null; private set
-    val recorderDepth: Int @Synchronized get() = recorder.size
+    val recorderDepth: Int @Synchronized get() = recorder.housekeepingDepth
 
     private var schedule: Schedule? = null
     private var t0Mono = 0L
@@ -259,7 +259,12 @@ class FlightCore(
             val o = Json.parse(json) as? Map<*, *> ?: return
             @Suppress("UNCHECKED_CAST")
             when (o["type"]) {
-                "paired" -> missionId = o["missionId"] as? String
+                "paired" -> { missionId = o["missionId"] as? String; playbackAck = o["playbackAck"] == true }
+                "playback_ack" -> {
+                    val apid = (o["apid"] as? Number)?.toInt()
+                    if (apid != Apid.HOUSEKEEPING && apid != Apid.SENSORS) return log("ignored playback_ack for APID $apid")
+                    for (c in o["seqs"] as? List<*> ?: return log("ignored playback_ack without seqs")) (c as? Number)?.let { recorder.confirm(apid, it.toInt()) }
+                }
                 "schedule" -> applySchedule(Schedule.fromJson(o as Map<String, Any?>))
                 "contact_instruction" -> {
                     val action = o["action"] as? String
@@ -288,7 +293,7 @@ class FlightCore(
         pollCapture(now)
         pollBattery()
         checkBattery(now)
-        if (linkUp() && (recorder.isNotEmpty() || sensorRecorder.isNotEmpty())) dumpRecorder()
+        if (linkUp() && recorder.isNotEmpty()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
         if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
         while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); emitCraftStatus(lag); nextHk += HK_PERIOD_MS }
         if (attPeriodMs == 0L) nextAtt = now
@@ -402,8 +407,7 @@ class FlightCore(
         advanceModel(nowMonoMs)
         lastTick = nowMonoMs
         pollBattery()
-        recorder.addLast(housekeeping(nowMonoMs, 0))
-        while (recorder.size > RECORDER_MAX) recorder.removeFirst()
+        recorder.add(housekeeping(nowMonoMs, 0))
     }
 
     // ---------------- link and model ----------------
@@ -552,21 +556,13 @@ class FlightCore(
         return Packet.Housekeeping(
             clock.utcMs() - lagMs, false, mode, if (schedule == null) 0 else missionS.toLong(), contact, sun, linkMode.code,
             List(CHANNEL_COUNT) { resolve(it, now) }, minOf(list.size, 255), list.lastOrNull()?.id ?: 0, captureState,
-            recorder.size, bootCount,
+            recorder.housekeepingDepth, bootCount,
         )
     }
 
     private fun emitHousekeeping(now: Long, lagMs: Long) {
         val hk = housekeeping(now, lagMs)
-        if (linkUp()) sendPacket(hk)
-        else { recorder.addLast(hk); while (recorder.size > RECORDER_MAX) recorder.removeFirst() }
-    }
-
-    private fun dumpRecorder() {
-        val frames = recorder.toList(); recorder.clear()
-        for (f in frames) sendPacket(f.copy(playback = true))
-        val sens = sensorRecorder.toList(); sensorRecorder.clear()
-        for (f in sens) sendPacket(f.copy(playback = true))
+        if (linkUp()) sendPacket(hk) else recorder.add(hk)
     }
 
     private fun sensorsPacket(now: Long, lagMs: Long): Packet.Sensors {
@@ -583,8 +579,7 @@ class FlightCore(
 
     private fun emitSensors(now: Long, lagMs: Long) {
         val p = sensorsPacket(now, lagMs)
-        if (linkUp()) sendPacket(p)
-        else { sensorRecorder.addLast(p); while (sensorRecorder.size > SENSOR_RECORDER_MAX) sensorRecorder.removeFirst() }
+        if (linkUp()) sendPacket(p) else recorder.add(p)
     }
 
     private fun emitCraftStatus(lagMs: Long) {
@@ -605,7 +600,8 @@ class FlightCore(
         sendPacket(pkt)
     }
 
-    private fun sendPacket(p: Packet) = sink.sendBinary(PacketCodec.encode(p, seq.next(p.apid)))
+    /** Returns the sequence count the packet was sent with. */
+    private fun sendPacket(p: Packet): Int { val n = seq.next(p.apid); sink.sendBinary(PacketCodec.encode(p, n)); return n }
 
     // ---------------- commands ----------------
 

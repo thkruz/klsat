@@ -10,7 +10,7 @@ The flight target opens one WebSocket to the ground: `ws://<host>:8787/flight?to
 The token is shown by the ground console, expires after 10 minutes and is single-use.
 
 - **Binary message** = exactly one space packet.
-- **Text message** = one JSON control object (`hello`, `paired`, `schedule`, `schedule_ack`, and the contact handshake below).
+- **Text message** = one JSON control object (`hello`, `paired`, `schedule`, `schedule_ack`, `playback_ack`, and the contact handshake below).
 
 ### Control messages
 
@@ -19,9 +19,18 @@ The token is shown by the ground console, expires after 10 minutes and is single
                                        "camera":true,"cameraSizes":["1280x720"],
                                        "light":true,"pressure":true,"proximity":true,
                                        "accel":true,"gyro":true,"mag":true}}
-    ground -> flight  {"type":"paired","missionId":"<id>"}
+    ground -> flight  {"type":"paired","missionId":"<id>","playbackAck":true}
     ground -> flight  {"type":"schedule", ...see Schedule}
     flight -> ground  {"type":"schedule_ack","missionId":"<id>"}
+    ground -> flight  {"type":"playback_ack","apid":1,"seqs":[120,121,122]}
+
+`playbackAck` is optional. A ground that sends it as true confirms every recorded frame it receives (playback flag set,
+APID 1 or 2) with `playback_ack`, by APID and packet sequence count. The craft then keeps a recorded frame until it is
+confirmed. It keeps at most 64 frames on the way, housekeeping before sensors and oldest first, and sends a frame again,
+with a new sequence count, when no confirmation arrives in 1 s. Live frames continue meanwhile. What is not confirmed at
+loss of signal waits for the next contact. A confirmation can be lost too, so the ground must confirm a repeated frame
+again and store it once: everything but the sequence count is equal. Without `playbackAck` the craft sends each recorded
+frame once at AOS and forgets it.
 
 Optional `device` object, added after the sensor flags:
 
@@ -211,7 +220,7 @@ to a steady 1013.25 hPa, and gyro, magnetometer and accelerometer to its 0.1 rad
 Recording during loss of signal: in MISSION link mode without contact the flight records one Sensors frame per
 second in a bounded recorder of its own, 600 frames with the oldest dropped, apart from the 600 housekeeping
 frames (two recorders, so up to 1200 recorded frames in total). On AOS it sends the recorded housekeeping frames,
-then the recorded sensors frames, each with the playback flag, before resuming live frames. `recorderDepth` in
+then the recorded sensors frames, each with the playback flag (see `playback_ack`). `recorderDepth` in
 housekeeping still counts housekeeping frames only.
 
 ## APID 3 Attitude
@@ -434,8 +443,8 @@ rejected with reason 8 and charging hardware is left alone.
 
 Behavior without contact in MISSION link mode: the flight side stops sending live packets,
 records housekeeping and sensors at 1 Hz in two bounded recorders (600 frames each, oldest dropped), still runs
-scheduled CAPTURE events, and on AOS sends the recorded frames with the playback flag before
-resuming live frames. In ENGINEERING link mode packets flow regardless of contact.
+scheduled CAPTURE events, and on AOS sends the recorded frames with the playback flag and
+resumes live frames. In ENGINEERING link mode packets flow regardless of contact.
 
 Modeled power: state of charge integrates `(generation - load)` watts over simulated time into
 watt-hours against `capacityWh`, clamped to 0..100 %. Generation is `generationSunlitW` when sun
