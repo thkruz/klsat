@@ -56,6 +56,8 @@ Its faces, inside and battery each have a temperature. Sunlight, the Earth and t
 
 An instructor can break parts of it with the `SET_FAULT` command: a wheel, the magnetorquers, a solar panel, the heater, the gyro or the battery. The cubesat does not report the failure, so the ground has to find it in the telemetry. `protocol/PROTOCOL.md` lists the failures.
 
+The `radio` block of the profile gives its transmitter, receiver and two antennas. In MISSION link mode the ground works out the signal strength from the distance and from how the cubesat is turned, and drops the frames that would not arrive. Without the block every frame arrives.
+
 If the phone supplies the attitude, turning the phone turns the panels and the simulated sensors with it.
 
 The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun gravity. The magnetic field is IGRF-14, valid from 2025 to 2030.

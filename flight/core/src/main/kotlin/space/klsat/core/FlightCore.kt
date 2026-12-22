@@ -30,6 +30,8 @@ data class FlightConfig(
     val hasLight: Boolean = false, val hasPressure: Boolean = false, val hasProximity: Boolean = false,
     val hasAccel: Boolean = false, val hasGyro: Boolean = false, val hasMag: Boolean = false,
     val hasGps: Boolean = false,
+    /** Radio of a simulated craft. With one, the core also sends `sim_state`, from which the ground works out what the link lets through. */
+    val radio: RadioSpec? = null,
     /** Phone make and model for hello (android.os.Build.MANUFACTURER and MODEL, nothing else); null reports no device. */
     val deviceManufacturer: String? = null, val deviceModel: String? = null,
 )
@@ -86,6 +88,7 @@ class FlightCore(
         private const val KEY_GPS_REAL = "gpsReal"
         /** GPS packet period (APID 10), real milliseconds. */
         const val GPS_PERIOD_MS = 5000L
+        const val SIM_STATE_PERIOD_MS = 500L
         /** Mode values in housekeeping: 0 SAFE, 1 NOMINAL, 2 POWER_SAVE. */
         const val MODE_POWER_SAVE = 2
         const val ENG_INTERVAL_DEFAULT_S = 600
@@ -167,6 +170,8 @@ class FlightCore(
     private var nextAtt = -1L
     private var attPeriodMs = ATT_PERIOD_MS
     private var nextGps = -1L
+    private var nextSimState = -1L
+    private var simStateLinkUp = true
     /** What the core last told the receiver: true = switched on. */
     private var gpsActive = false
     /** Ground switches, kept across restarts. The receiver is on by default; real coordinates are off by default. */
@@ -213,10 +218,23 @@ class FlightCore(
         ),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
-        (if (config.craftId != null) mapOf("craft" to linkedMapOf("id" to config.craftId, "name" to (config.craftName ?: config.craftId), "attitudeReference" to if (config.attitudeSource == 2) "inertial" else "bench")) else emptyMap<String, Any?>()))
+        (if (config.craftId != null) mapOf("craft" to linkedMapOf("id" to config.craftId, "name" to (config.craftName ?: config.craftId), "attitudeReference" to if (config.attitudeSource == 2) "inertial" else "bench") + (config.radio?.let { mapOf("radio" to it.json()) } ?: emptyMap())) else emptyMap<String, Any?>()))
 
     /** Send hello through the sink. Call after every (re)connect. */
-    @Synchronized fun sendHello() = sink.sendText(helloJson())
+    @Synchronized fun sendHello() { sink.sendText(helloJson()); sendSimState(clock.monoMs()) }
+
+    /**
+     * Where the simulated craft really is and how it is turned, for the ground's radio model. It stands in for physics, not
+     * for a transmission, so it is sent in and out of contact and the ground must not show it to operators.
+     */
+    private fun sendSimState(nowMonoMs: Long) {
+        nextSimState = nowMonoMs + SIM_STATE_PERIOD_MS
+        if (config.radio == null) return
+        val utcMs = missionUtcMs(); val state = environment?.simState(utcMs) ?: return
+        sink.sendText(Json.write(linkedMapOf("type" to "sim_state", "utcMs" to utcMs, "rate" to (if (schedule == null) 1.0 else schedule!!.rate.toDouble()),
+            "linkMode" to (if (linkMode == LinkMode.MISSION) "MISSION" else "ENGINEERING"), "transmitting" to linkUp(),
+            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q)))
+    }
 
     /** Set the base policy of a channel (0 PHYSICAL, 1 SIMULATED, 2 AUTO). */
     /** Attitude packet period in ms, clamped to 100..2000; 0 turns the attitude stream off. Default [ATT_PERIOD_MS]. Affects the next emission onward. */
@@ -265,6 +283,7 @@ class FlightCore(
         if (lastTick < 0) { lastTick = now; nextHk = now; nextAtt = now; nextGps = now }
         advanceModel(now)
         lastTick = now
+        if (now >= nextSimState || linkUp() != simStateLinkUp) { simStateLinkUp = linkUp(); sendSimState(now) }
         updateGps()
         pollCapture(now)
         pollBattery()
@@ -402,6 +421,7 @@ class FlightCore(
         refreshModel()
         missionId = s.missionId
         sink.sendText(Json.write(linkedMapOf("type" to "schedule_ack", "missionId" to s.missionId)))
+        sendSimState(now)
     }
 
     private fun refreshModel() {

@@ -41,6 +41,30 @@ Optional `craft` object, sent by a craft that has a spacecraft profile of its ow
 `attitudeReference` is `inertial` or `bench` and says what APID 3 is relative to. Without the object the craft is KLSAT-1
 and its attitude is bench-relative.
 
+A simulated craft may add its radio to the `craft` object. The ground then models the radio link and decides per frame
+whether it arrives; without it every frame arrives, as over a cable.
+
+    "radio":{"downlink":{"frequencyHz":2245000000,"powerW":1,"bitRateBps":1000000,"requiredEbN0Db":6},
+             "uplink":{"frequencyHz":2067000000,"systemTemperatureK":500,"bitRateBps":32000,"requiredEbN0Db":11},
+             "lineLossDb":1,
+             "antennas":[{"boresight":[0,0,1],"peakGainDbi":6,"beamwidthDeg":90,"floorGainDbi":-12}]}
+
+`powerW` is at the transmitter output, `systemTemperatureK` at the receiver input, and `lineLossDb` lies between either one
+and the antennas. `boresight` is a unit vector in body axes and `beamwidthDeg` the full width at half power. A direction
+gets the gain of the best antenna for it, never less than `floorGainDbi`.
+
+Such a craft also sends its true state, after every `hello` and `schedule_ack`, when its transmitter goes on or off, and
+otherwise every 500 ms while it is awake:
+
+    flight -> ground  {"type":"sim_state","utcMs":1797638400000,"rate":12,"linkMode":"MISSION","transmitting":true,
+                       "rKm":[x,y,z],"vKmS":[x,y,z],"q":[x,y,z,w]}
+
+`utcMs` is mission time and `rate` how fast it runs. Position and velocity are inertial (equator and equinox of date, as
+SGP4 gives them) and `q` turns body vectors into that frame. This message stands in for physics and is not a transmission:
+it is sent in and out of contact, does not pass the modeled link, and must never be shown to an operator. In ENGINEERING
+link mode the ground treats the link as a cable. The craft's contact flag still follows its schedule. Protocol version
+stays 2: an older ground logs `sim_state` as an unknown message.
+
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
 

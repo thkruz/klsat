@@ -48,6 +48,10 @@ class Craft(
             val f = Sun.visibleFraction(orbit.at(utcMs).r, Sun.position(utcMs))
             return if (f <= 0.0) 0 else if (f < 1.0) 1 else 2
         }
+        override fun simState(utcMs: Long): SimState {
+            val s = orbit.at(utcMs); val q = vehicle.attitude
+            return SimState(listOf(s.r.x, s.r.y, s.r.z), listOf(s.v.x, s.v.y, s.v.z), listOf(q.x, q.y, q.z, q.w))
+        }
     }
 
     /** Attitude dynamics and power, moved on by the flight core. */
@@ -149,7 +153,7 @@ class Craft(
         // One simulated field is enough to stop an older ground from taking the packet for measured.
         sensorsSource = if (1 in sensorSources && 2 !in sensorSources) 1 else 2, sensorSources = sensorSources,
         gpsSource = if (uses(Component.GPS, Source.PHONE)) 1 else 2,
-        lowBattery = profile.lowBattery, craftId = profile.id, craftName = profile.displayName,
+        lowBattery = profile.lowBattery, radio = profile.radio, craftId = profile.id, craftName = profile.displayName,
         hasLight = has(Component.SUN_SENSOR), hasPressure = has(Component.PRESSURE), hasProximity = false,
         hasAccel = has(Component.ACCELEROMETER), hasGyro = has(Component.GYRO), hasMag = has(Component.MAGNETOMETER),
     )

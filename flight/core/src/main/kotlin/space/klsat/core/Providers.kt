@@ -103,6 +103,32 @@ interface EnvironmentProvider {
     fun position(utcMs: Long): OrbitPosition
     /** 0 umbra, 1 penumbra, 2 sunlit. */
     fun sun(utcMs: Long): Int
+    /** True state for the ground's radio model (`sim_state`), or null when there is none. */
+    fun simState(utcMs: Long): SimState? = null
+}
+
+/** Inertial position (km), velocity (km/s) and the body-to-inertial quaternion x, y, z, w. */
+data class SimState(val rKm: List<Double>, val vKmS: List<Double>, val q: List<Double>)
+
+/** One antenna of the simulated radio: [boresight] in body axes, peak gain, full half-power beamwidth, and the gain far off the beam. */
+data class AntennaSpec(val boresight: List<Double>, val peakGainDbi: Double, val beamwidthDeg: Double, val floorGainDbi: Double)
+
+/**
+ * The radio of a simulated spacecraft as the ground's link model needs it. Power is at the transmitter output, noise
+ * temperature at the receiver input; [lineLossDb] lies between either one and the antennas. Eb/N0 values are what the
+ * decoder needs, losses of the real receiver included.
+ */
+data class RadioSpec(
+    val downlinkHz: Double, val transmitW: Double, val downlinkBps: Double, val downlinkRequiredEbN0Db: Double,
+    val uplinkHz: Double, val receiveNoiseK: Double, val uplinkBps: Double, val uplinkRequiredEbN0Db: Double,
+    val lineLossDb: Double, val antennas: List<AntennaSpec>,
+) {
+    fun json(): Map<String, Any?> = linkedMapOf(
+        "downlink" to linkedMapOf("frequencyHz" to downlinkHz, "powerW" to transmitW, "bitRateBps" to downlinkBps, "requiredEbN0Db" to downlinkRequiredEbN0Db),
+        "uplink" to linkedMapOf("frequencyHz" to uplinkHz, "systemTemperatureK" to receiveNoiseK, "bitRateBps" to uplinkBps, "requiredEbN0Db" to uplinkRequiredEbN0Db),
+        "lineLossDb" to lineLossDb,
+        "antennas" to antennas.map { linkedMapOf("boresight" to it.boresight, "peakGainDbi" to it.peakGainDbi, "beamwidthDeg" to it.beamwidthDeg, "floorGainDbi" to it.floorGainDbi) },
+    )
 }
 
 sealed class CaptureResult {

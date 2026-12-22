@@ -10,7 +10,9 @@ class CraftTest {
     private class FakeClock(var mono: Long = 0, val utc0: Long) : FlightClock { override fun monoMs() = mono; override fun utcMs() = utc0 + mono }
     private class Sink : FlightSink {
         val packets = ArrayList<Packet>()
-        override fun sendText(json: String) {}
+        val texts = ArrayList<Map<*, *>>()
+        override fun sendText(json: String) { texts.add(Json.parse(json) as Map<*, *>) }
+        fun states() = texts.filter { it["type"] == "sim_state" }
         override fun sendBinary(packet: ByteArray) { packets.add(PacketCodec.decode(packet).packet) }
     }
     private val phoneSample = SensorsSample(300f, 1009f, 5f, floatArrayOf(0f, 0f, 9.81f), floatArrayOf(1f, 2f, 3f), floatArrayOf(20f, 0f, -40f), 0)
@@ -76,6 +78,36 @@ class CraftTest {
         assertEquals(r.craft.vehicle.batteryC.toFloat(), r.last<Packet.Housekeeping>().channels[3].simulated!!, 1f)
         assertEquals(Stage.COMPLETED to Reason.NONE, send(Opcode.SET_FAULT, 8, 0)); assertFalse(r.craft.vehicle.has(Fault.HEATER_STUCK_ON))
         for (bad in listOf(byteArrayOf(0, 1), byteArrayOf(12, 1), byteArrayOf(1, 2), byteArrayOf(1))) assertEquals(Stage.REJECTED to Reason.BAD_ARGUMENTS, send(Opcode.SET_FAULT, *bad))
+    }
+
+    @Test fun theHelloCarriesTheRadioOfTheSharedFixture() {
+        val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
+        val shared = (Json.parse(file.readText()) as List<*>).map { Json.parse((it as Map<*, *>)["text"] as String) as Map<*, *> }.first { it["craft"] != null }
+        val r = Rig(); r.core.sendHello()
+        assertEquals("hello", r.sink.texts[0]["type"]); assertEquals(shared["craft"], r.sink.texts[0]["craft"])
+        assertEquals("sim_state", r.sink.texts[1]["type"], "the state follows the hello at once")
+        assertNull((Json.parse(FlightCore(craft(profile.copy(radio = null)).config(FlightConfig()), r.clock, r.sink, MemoryKeyValueStore(), MemoryImageStore(), null, null, null).helloJson()) as Map<*, *>)
+            .let { (it["craft"] as Map<*, *>)["radio"] })
+    }
+
+    @Test fun theSimulatorStateIsTheTrueOrbitAndIsSentOutOfContactToo() {
+        val r = Rig(); r.core.onText(schedule(12, 600_000).replace("ENGINEERING", "MISSION").replace("ECLIPSE_EXIT", "LOS").replace("\"tS\":5", "\"tS\":36"))
+        r.run(2500); assertTrue(r.sink.states().all { it["transmitting"] == true })
+        r.sink.texts.clear(); r.run(1000)                                    // LOS after 3 s
+        val lost = r.sink.states().first { it["transmitting"] == false }; val packets = r.sink.packets.size
+        r.run(5000); assertEquals(packets, r.sink.packets.size, "silent out of contact")
+        val later = r.sink.states(); assertTrue(later.size in 11..15, "${later.size} states in 6 s")
+        val m = later.last(); assertEquals(12.0, m["rate"]); assertEquals("MISSION", m["linkMode"]); assertTrue((lost["utcMs"] as Double) < (m["utcMs"] as Double))
+        val truth = Orbit(profile.epochUtcMs, profile.initial).at((m["utcMs"] as Double).toLong())
+        fun list(k: String) = (m[k] as List<*>).map { it as Double }
+        assertEquals(truth.r.x, list("rKm")[0], 1e-6); assertEquals(truth.v.z, list("vKmS")[2], 1e-9); assertEquals(1.0, list("q").sumOf { it * it }, 1e-9)
+    }
+
+    @Test fun aCraftWithoutARadioSendsNoSimulatorState() {
+        val clock = FakeClock(utc0 = profile.epochUtcMs); val sink = Sink(); val c = craft(profile.copy(radio = null))
+        val core = FlightCore(c.config(FlightConfig()), clock, sink, MemoryKeyValueStore(), MemoryImageStore(), null, null, null, environment = c.environment, vehicle = c.vehicle)
+        core.sendHello(); repeat(20) { clock.mono += 100; core.tick(clock.mono) }
+        assertTrue(sink.states().isEmpty())
     }
 
     @Test fun badProfilesAreRefused() {

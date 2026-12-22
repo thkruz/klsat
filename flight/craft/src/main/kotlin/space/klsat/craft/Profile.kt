@@ -1,7 +1,9 @@
 package space.klsat.craft
 
 import space.klsat.core.Json
+import space.klsat.core.AntennaSpec
 import space.klsat.core.LowBatteryRule
+import space.klsat.core.RadioSpec
 
 /** Where a component's readings come from. */
 enum class Source {
@@ -36,6 +38,8 @@ data class CraftProfile(
     val control: ControlSpec? = null,
     /** Battery charge under which the craft drops from NOMINAL to SAFE by itself, and the charge it needs to accept NOMINAL; null has no such rule. */
     val lowBattery: LowBatteryRule? = null,
+    /** Null lets every frame through, as over a cable. */
+    val radio: RadioSpec? = null,
 ) {
     companion object {
         /** A profile shipped with the program, or null. */
@@ -92,6 +96,21 @@ data class CraftProfile(
                 require(below < above && slew < above) { "pointBelowDegS and maxSlewDegS must be under detumbleAboveDegS" }
                 return ControlSpec(axis.unit(), above, below, slew)
             }
+            fun radio(r: Map<*, *>): RadioSpec {
+                val down = obj(r["downlink"], "downlink"); val up = obj(r["uplink"], "uplink")
+                val antennas = (r["antennas"] as? List<*>).orEmpty().map { a ->
+                    val o = obj(a, "antenna"); val axis = vec(o["boresight"], "boresight"); require(axis.norm > 0) { "boresight is zero" }
+                    val b = axis.unit(); val peak = num(o["peakGainDbi"], "peakGainDbi"); val floor = num(o["floorGainDbi"], "floorGainDbi")
+                    require(floor < peak) { "floorGainDbi must be under peakGainDbi" }
+                    AntennaSpec(listOf(b.x, b.y, b.z), peak, positive(o["beamwidthDeg"], "beamwidthDeg").also { require(it < 180) { "beamwidthDeg must be under 180" } }, floor)
+                }
+                require(antennas.isNotEmpty()) { "a radio needs an antenna" }
+                return RadioSpec(
+                    positive(down["frequencyHz"], "downlink frequencyHz"), positive(down["powerW"], "powerW"), positive(down["bitRateBps"], "downlink bitRateBps"), num(down["requiredEbN0Db"], "downlink requiredEbN0Db"),
+                    positive(up["frequencyHz"], "uplink frequencyHz"), positive(up["systemTemperatureK"], "systemTemperatureK"), positive(up["bitRateBps"], "uplink bitRateBps"), num(up["requiredEbN0Db"], "uplink requiredEbN0Db"),
+                    num(r["lineLossDb"], "lineLossDb").also { require(it >= 0) { "lineLossDb must not be negative" } }, antennas,
+                )
+            }
             fun lowBattery(c: Map<*, *>) = LowBatteryRule(num(c["safeBelowPct"], "safeBelowPct"), num(c["nominalFromPct"], "nominalFromPct"))
             val o = obj(Json.parse(json), "profile")
             require(o["schema"] == "klsat.craft/1") { "unknown profile schema ${o["schema"]}" }
@@ -111,6 +130,7 @@ data class CraftProfile(
                 id, o["displayName"] as? String ?: id, num(orbit["epochUtcMs"], "epochUtcMs").toLong(),
                 OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources, vehicle(o),
                 (o["control"])?.let { control(obj(it, "control")) }, (o["lowBattery"])?.let { lowBattery(obj(it, "lowBattery")) },
+                (o["radio"])?.let { radio(obj(it, "radio")) },
             )
         }
     }
