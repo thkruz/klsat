@@ -1,17 +1,12 @@
 package space.klsat.sim
 
 import space.klsat.core.*
-import space.klsat.craft.CameraView
 import space.klsat.craft.Craft
 import space.klsat.craft.CraftProfile
 import space.klsat.craft.PictureSource
+import space.klsat.craft.RenderedPictures
 import java.io.File
-import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
 import java.util.Properties
 import kotlin.math.cos
 import kotlin.math.sin
@@ -113,38 +108,6 @@ class ResourceCamera(private val delayMs: Long = 0) : CameraProvider {
     }
 }
 
-/**
- * Pictures from a renderer: a program that draws the Earth. The camera's view goes to [url] as a JSON POST (README, "Pictures
- * of the Earth"); the answer is the JPEG. A renderer that is missing, slow or wrong is a failed capture, never a stand-in.
- */
-class RenderedPictures(url: String) : PictureSource {
-    private val uri = URI(url)
-    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
-    companion object {
-        /** Under the core's own limit, so that the log names the renderer. */
-        val TIMEOUT: Duration = Duration.ofMillis(FlightCore.CAPTURE_TIMEOUT_MS - 1000)
-        const val MAX_BYTES = 4_000_000
-        fun body(v: CameraView): String {
-            fun list(p: space.klsat.craft.Vec3) = listOf(p.x, p.y, p.z)
-            return Json.write(linkedMapOf("utcMs" to v.utcMs, "positionKm" to list(v.positionKm), "look" to list(v.look), "up" to list(v.up),
-                "fovDeg" to v.fovDeg, "width" to v.widthPx, "height" to v.heightPx))
-        }
-        fun result(status: Int, body: ByteArray): CaptureResult = when {
-            status != 200 -> CaptureResult.Failure("renderer answered $status: ${String(body.copyOf(minOf(body.size, 200)))}")
-            body.size > MAX_BYTES -> CaptureResult.Failure("picture of ${body.size} bytes is too large")
-            body.size < 4 || body[0] != 0xFF.toByte() || body[1] != 0xD8.toByte() -> CaptureResult.Failure("renderer did not send a JPEG")
-            else -> CaptureResult.Success(body)
-        }
-    }
-    override fun take(view: CameraView?, callback: (CaptureResult) -> Unit) {
-        if (view == null) return callback(CaptureResult.Failure("the craft profile has no camera block"))
-        val request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).header("content-type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body(view))).build()
-        http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).whenComplete { r, e ->
-            callback(if (e != null) CaptureResult.Failure("renderer: ${e.cause ?: e}") else result(r.statusCode(), r.body()))
-        }
-    }
-}
-
 /** Properties-file backed store; every put is written through. */
 class FileKeyValueStore(private val file: File) : KeyValueStore {
     private val props = Properties()
@@ -211,6 +174,7 @@ fun main(args: Array<String>) {
     var captureDelayMs = 0L
     var cameraUrl: String? = null
     var profile: CraftProfile? = null
+    var sources: String? = null
     var ps = PowerSaveConfig()
     var i = 0
     while (i < args.size) {
@@ -221,6 +185,7 @@ fun main(args: Array<String>) {
                 profile = try { CraftProfile.bundled(name) ?: CraftProfile.parse(File(name).readText()) }
                 catch (e: Exception) { System.err.println("bad craft $name: ${e.message}"); System.exit(2); null }
             }
+            "--sources" -> sources = args[++i]
             "--host" -> host = args[++i]
             "--port" -> port = args[++i].toInt()
             "--token" -> token = args[++i]
@@ -237,6 +202,10 @@ fun main(args: Array<String>) {
     }
     if (token.isEmpty()) { System.err.println("need --token or KLSAT_DEV_TOKEN"); System.exit(2) }
     if (cameraUrl != null && profile == null) { System.err.println("--camera-url needs --craft"); System.exit(2) }
+    if (sources != null) {
+        val p = profile ?: run { System.err.println("--sources needs --craft"); System.exit(2); return }
+        profile = try { p.withSources(sources) } catch (e: IllegalArgumentException) { System.err.println("bad --sources: ${e.message}"); System.exit(2); return }
+    }
     val log = { m: String -> println("[sim] $m") }
     val clock = SystemFlightClock()
     val sink = SocketSink()

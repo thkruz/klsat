@@ -54,6 +54,15 @@ class CraftTest {
         assertTrue(abs(c.sensors!!.sample()!!.gyro!![0]) < 0.01)
     }
 
+    @Test fun sourcesCanBeChangedAtTheStart() {
+        val p = profile.withSources("all=simulated, gyro=phone")
+        assertEquals(Source.PHONE, p.sources[Component.GYRO]); assertEquals(Source.SIMULATED, p.sources[Component.ATTITUDE])
+        assertEquals(Source.NONE, p.sources[Component.PRESSURE], "the craft carries no pressure sensor")
+        assertEquals(Source.PHONE, profile.withSources("pressure=phone").sources[Component.PRESSURE])
+        assertEquals(profile, profile.withSources(""))
+        for (bad in listOf("gyro", "gyro=real", "engine=phone")) assertFailsWith<IllegalArgumentException> { profile.withSources(bad) }
+    }
+
     @Test fun phoneSourceWithoutTheHardwareReportsNothing() {
         val c = craft(with(Component.ATTITUDE to Source.PHONE))
         assertEquals(Source.NONE, c.inUse[Component.ATTITUDE]); assertNull(c.attitude)

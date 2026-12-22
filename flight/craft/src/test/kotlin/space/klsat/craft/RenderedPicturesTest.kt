@@ -1,10 +1,8 @@
-package space.klsat.sim
+package space.klsat.craft
 
 import com.sun.net.httpserver.HttpServer
 import space.klsat.core.CaptureResult
 import space.klsat.core.Json
-import space.klsat.craft.CameraView
-import space.klsat.craft.Vec3
 import java.net.InetSocketAddress
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit

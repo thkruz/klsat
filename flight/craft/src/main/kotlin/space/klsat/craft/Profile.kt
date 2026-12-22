@@ -43,6 +43,21 @@ data class CraftProfile(
     /** Null leaves the simulated camera without a direction. */
     val camera: CameraSpec? = null,
 ) {
+    /**
+     * This craft with other sources: `camera=simulated,gyro=phone`, where `all` stands for every component the craft carries.
+     * Later entries win. A component the profile leaves out (`none`) stays out unless it is named. Throws IllegalArgumentException.
+     */
+    fun withSources(list: String): CraftProfile {
+        val out = sources.toMutableMap()
+        for (entry in list.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+            val name = entry.substringBefore('=').trim(); val value = entry.substringAfter('=', "").trim()
+            val source = Source.entries.find { it.name.lowercase() == value } ?: throw IllegalArgumentException("unknown source in \"$entry\"")
+            if (name == "all") sources.filterValues { it != Source.NONE }.keys.forEach { out[it] = source }
+            else out[Component.entries.find { it.key == name } ?: throw IllegalArgumentException("unknown component in \"$entry\"")] = source
+        }
+        return copy(sources = out)
+    }
+
     companion object {
         /** A profile shipped with the program, or null. */
         fun bundled(id: String): CraftProfile? =

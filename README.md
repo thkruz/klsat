@@ -44,7 +44,9 @@ Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit 
 | `auto` | The phone if it has the hardware, otherwise the model |
 | `none` | Not fitted |
 
-The desktop simulator has no phone, so `auto` means the model there. The Android app does not use profiles yet.
+The desktop simulator has no phone, so `auto` means the model there. An Android host gives the craft its hardware and runs the same profiles.
+
+`--sources` changes the profile's choices for one run, for example `--sources all=simulated,gyro=none`. `all` stands for every component the craft carries, and later entries win.
 
 The gyro, accelerometer, magnetometer, sun sensor and pressure sensor share one packet. Each reading in it carries its own source, so a profile can mix phone and simulated sensors.
 
