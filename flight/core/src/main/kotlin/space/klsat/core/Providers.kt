@@ -122,9 +122,11 @@ data class RadioSpec(
     val downlinkHz: Double, val transmitW: Double, val downlinkBps: Double, val downlinkRequiredEbN0Db: Double,
     val uplinkHz: Double, val receiveNoiseK: Double, val uplinkBps: Double, val uplinkRequiredEbN0Db: Double,
     val lineLossDb: Double, val antennas: List<AntennaSpec>,
+    /** The slower downlink rate that [Equipment.DOWNLINK_RATE] can choose; null for a radio with one rate. */
+    val downlinkLowBps: Double? = null,
 ) {
     fun json(): Map<String, Any?> = linkedMapOf(
-        "downlink" to linkedMapOf("frequencyHz" to downlinkHz, "powerW" to transmitW, "bitRateBps" to downlinkBps, "requiredEbN0Db" to downlinkRequiredEbN0Db),
+        "downlink" to linkedMapOf("frequencyHz" to downlinkHz, "powerW" to transmitW, "bitRateBps" to downlinkBps, "requiredEbN0Db" to downlinkRequiredEbN0Db) + (downlinkLowBps?.let { mapOf("lowBitRateBps" to it) } ?: emptyMap()),
         "uplink" to linkedMapOf("frequencyHz" to uplinkHz, "systemTemperatureK" to receiveNoiseK, "bitRateBps" to uplinkBps, "requiredEbN0Db" to uplinkRequiredEbN0Db),
         "lineLossDb" to lineLossDb,
         "antennas" to antennas.map { linkedMapOf("boresight" to it.boresight, "peakGainDbi" to it.peakGainDbi, "beamwidthDeg" to it.beamwidthDeg, "floorGainDbi" to it.floorGainDbi) },

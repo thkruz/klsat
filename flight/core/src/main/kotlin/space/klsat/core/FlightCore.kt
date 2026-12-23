@@ -77,6 +77,8 @@ class FlightCore(
         const val CAPTURE_TIMEOUT_MS = 10_000L
         /** Most chunk ranges in one GET_IMAGE. */
         const val MAX_IMAGE_RANGES = 32
+        /** Pictures that may wait for the transmitter at once. */
+        const val MAX_TRANSFERS = 4
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
@@ -103,6 +105,11 @@ class FlightCore(
     }
 
     /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
+    /** A picture on its way down at the radio's bit rate. [next] is the index in [wanted] of the chunk to send next. */
+    private class Transfer(val commandId: Long, val imageId: Int, val data: ByteArray, val crc: Long, val chunkCount: Int, val wanted: List<Int>, var next: Int = 0)
+    private val transfers = ArrayDeque<Transfer>()
+    /** When the transmitter has finished the chunks sent so far, in monotonic ms. */
+    private var transmitterFreeAt = 0.0
     private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
     private class Finished(val token: Long, val result: CaptureResult)
 
@@ -146,7 +153,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -237,7 +244,7 @@ class FlightCore(
         val utcMs = missionUtcMs(); val state = environment?.simState(utcMs) ?: return
         sink.sendText(Json.write(linkedMapOf("type" to "sim_state", "utcMs" to utcMs, "rate" to (if (schedule == null) 1.0 else schedule!!.rate.toDouble()),
             "linkMode" to (if (linkMode == LinkMode.MISSION) "MISSION" else "ENGINEERING"), "transmitting" to linkUp(),
-            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q)))
+            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q) + (if (lowRate()) mapOf("downlinkBitRateBps" to downlinkBps()) else emptyMap())))
     }
 
     /** Set the base policy of a channel (0 PHYSICAL, 1 SIMULATED, 2 AUTO). */
@@ -295,6 +302,7 @@ class FlightCore(
         if (now >= nextSimState || linkUp() != simStateLinkUp) { simStateLinkUp = linkUp(); sendSimState(now) }
         updateGps()
         pollCapture(now)
+        sendTransfers(now)
         pollBattery()
         checkBattery(now)
         if (linkUp() && recorder.isNotEmpty()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
@@ -637,6 +645,9 @@ class FlightCore(
         if (pending?.commandId == id) {
             sendPacket(Packet.Verification(clock.utcMs(), false, id, Stage.ACCEPTED, Reason.DUPLICATE, ByteArray(0))); return
         }
+        if (transfers.any { it.commandId == id }) {
+            sendPacket(Packet.Verification(clock.utcMs(), false, id, Stage.ACCEPTED, Reason.DUPLICATE, ByteArray(0))); return
+        }
         cmdLog[id]?.let {
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
@@ -696,16 +707,14 @@ class FlightCore(
                 val count = maxOf(1, (data.size + PacketCodec.MAX_CHUNK - 1) / PacketCodec.MAX_CHUNK)
                 val ranges = List((c.args.size - 2) / 4) { val first = a.short.toInt() and 0xFFFF; first until first + (a.short.toInt() and 0xFFFF) }
                 if (ranges.any { it.isEmpty() || it.last >= count }) return reject(id, Reason.BAD_ARGUMENTS)
+                if (transfers.size >= MAX_TRANSFERS) return reject(id, Reason.BUSY)
                 verify(id, Stage.ACCEPTED, 0)
                 // Every chunk goes out once, however the ranges overlap.
                 val wanted = if (ranges.isEmpty()) (0 until count).toList() else ranges.flatten().distinct().sorted()
-                val crc = Crc.crc32(data)
-                for (k in wanted) {
-                    val from = k * PacketCodec.MAX_CHUNK
-                    val to = minOf(data.size, from + PacketCodec.MAX_CHUNK)
-                    sendPacket(Packet.ImageChunk(clock.utcMs(), false, imgId, k, count, data.size.toLong(), crc, data.copyOfRange(from, to)))
-                }
-                verify(id, Stage.COMPLETED, 0, u16b(imgId) + u16b(count))
+                val now = clock.monoMs()
+                if (transfers.isEmpty()) transmitterFreeAt = maxOf(transmitterFreeAt, now.toDouble())
+                transfers.addLast(Transfer(id, imgId, data, Crc.crc32(data), count, wanted))
+                sendTransfers(now)
             }
             Opcode.SET_GPS -> {
                 // args: u8 receiver (0 off, 1 on), u8 realCoordinates (0 not sent, 1 sent). Both kept across restarts.
@@ -747,6 +756,7 @@ class FlightCore(
                 if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setEquipment(item, setting)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
+                if (item == Equipment.DOWNLINK_RATE) sendSimState(clock.monoMs())
             }
             Opcode.CLEAR_OVERRIDE -> {
                 if (c.args.size != 1 || (c.args[0].toInt() and 0xFF) >= CHANNEL_COUNT) return reject(id, Reason.BAD_ARGUMENTS)
@@ -754,6 +764,33 @@ class FlightCore(
                 ovUntil[c.args[0].toInt() and 0xFF] = -1
                 verify(id, Stage.COMPLETED, 0)
             }
+        }
+    }
+
+    private fun lowRate() = config.radio?.downlinkLowBps != null && vehicle?.equipment?.get(Equipment.DOWNLINK_RATE - 1) == Equipment.RATE_LOW
+    private fun downlinkBps() = config.radio!!.let { if (lowRate()) it.downlinkLowBps!! else it.downlinkBps }
+
+    /**
+     * Send what the transmitter has time for. A craft with a radio sends chunks at its bit rate, in real seconds; without
+     * one, or in ENGINEERING, everything goes at once. Out of contact the rest is dropped: the ground asks again for what
+     * it misses. Telemetry between the chunks is not counted.
+     */
+    private fun sendTransfers(now: Long) {
+        while (true) {
+            val t = transfers.firstOrNull() ?: return
+            if (!linkUp()) { transfers.removeFirst(); reject(t.commandId, Reason.NO_CONTACT); continue }
+            val paced = config.radio != null && linkMode == LinkMode.MISSION
+            while (t.next < t.wanted.size) {
+                if (paced && transmitterFreeAt > now) return
+                val k = t.wanted[t.next++]; val from = k * PacketCodec.MAX_CHUNK
+                val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
+                sendPacket(Packet.ImageChunk(clock.utcMs(), false, t.imageId, k, t.chunkCount, t.data.size.toLong(), t.crc, part))
+                if (paced) transmitterFreeAt += part.size * 8000.0 / downlinkBps()
+            }
+            // The last chunk has to be out before the transfer counts as done.
+            if (paced && transmitterFreeAt > now) return
+            transfers.removeFirst()
+            verify(t.commandId, Stage.COMPLETED, 0, u16b(t.imageId) + u16b(t.chunkCount))
         }
     }
 

@@ -87,6 +87,7 @@ class Craft(
         // A phone has neither a second gyro nor a cover.
         if (CraftProfile.SPARE_GYRO in profile.equipment && uses(Component.GYRO, Source.SIMULATED)) vehicle.fit(Equipment.GYRO)
         if (CraftProfile.CAMERA_COVER in profile.equipment && uses(Component.CAMERA, Source.SIMULATED) && pictures != null) vehicle.fit(Equipment.CAMERA_COVER)
+        if (profile.radio?.downlinkLowBps != null) vehicle.fit(Equipment.DOWNLINK_RATE)
         profile.control?.takeIf { controlled }?.let { spec ->
             vehicle.control = AttitudeControl(spec, profile.vehicle, profile.camera?.let { NadirSpec(it.boresight, it.up) }, ::onboardModel) {
                 val s = simulatedSensors(); fun vec(a: FloatArray) = Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble())

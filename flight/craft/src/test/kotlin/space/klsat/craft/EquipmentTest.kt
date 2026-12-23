@@ -17,7 +17,8 @@ class EquipmentTest {
     private class FakeClock(var mono: Long = 1000L, val utc0: Long) : FlightClock { override fun monoMs() = mono; override fun utcMs() = utc0 + mono - 1000 }
     private class Sink : FlightSink {
         val packets = ArrayList<Packet>()
-        override fun sendText(json: String) {}
+        val states = ArrayList<Map<*, *>>()
+        override fun sendText(json: String) { (Json.parse(json) as Map<*, *>).let { if (it["type"] == "sim_state") states.add(it) } }
         override fun sendBinary(packet: ByteArray) { packets.add(PacketCodec.decode(packet).packet) }
     }
 
@@ -44,24 +45,24 @@ class EquipmentTest {
     }
 
     @Test fun startsWithTheSettingsFromBeforeTheCommand() {
-        val r = Rig(); assertEquals(listOf(0, 0, missing, 0), r.status().equipment); assertEquals(listOf(1, 2, 4), r.offered())
+        val r = Rig(); assertEquals(listOf(0, 0, 0, 0), r.status().equipment); assertEquals(listOf(1, 2, 3, 4), r.offered())
     }
 
     @Test fun reportsWhatWasSetAndKeepsItThroughANewSchedule() {
         val r = Rig()
         for (s in listOf(1, 2, 0, 2)) { assertEquals(ok, r.set(Equipment.HEATER, s)); assertEquals(s, r.status().equipment!![0]) }
         assertEquals(ok, r.set(Equipment.GYRO, 1)); assertEquals(ok, r.set(Equipment.CAMERA_COVER, 1)); r.schedule()
-        assertEquals(listOf(2, 1, missing, 1), r.status().equipment)
+        assertEquals(listOf(2, 1, 0, 1), r.status().equipment)
     }
 
     @Test fun refusesWhatTheCraftDoesNotHaveOrKnow() {
         val r = Rig()
-        for (a in listOf(intArrayOf(), intArrayOf(1), intArrayOf(1, 0, 0), intArrayOf(0, 0), intArrayOf(5, 0), intArrayOf(255, 0), intArrayOf(1, 3), intArrayOf(2, 2), intArrayOf(3, 0), intArrayOf(4, 2), intArrayOf(4, 255)))
+        for (a in listOf(intArrayOf(), intArrayOf(1), intArrayOf(1, 0, 0), intArrayOf(0, 0), intArrayOf(5, 0), intArrayOf(255, 0), intArrayOf(1, 3), intArrayOf(2, 2), intArrayOf(3, 2), intArrayOf(4, 2), intArrayOf(4, 255)))
             assertEquals(bad, r.send(Opcode.SET_EQUIPMENT, *a), a.toList().toString())
-        assertEquals(listOf(0, 0, missing, 0), r.status().equipment)
-        val plain = Rig(profile.copy(equipment = emptySet()))
-        assertEquals(listOf(1), plain.offered()); assertEquals(bad, plain.set(Equipment.GYRO, 1)); assertEquals(bad, plain.set(Equipment.CAMERA_COVER, 1)); assertEquals(ok, plain.set(Equipment.HEATER, 1))
-        assertEquals(listOf(1, 2), Rig(pictures = null).offered(), "no camera, no cover")
+        assertEquals(listOf(0, 0, 0, 0), r.status().equipment)
+        val plain = Rig(profile.copy(equipment = emptySet(), radio = profile.radio!!.copy(downlinkLowBps = null)))
+        assertEquals(listOf(1), plain.offered()); assertEquals(bad, plain.set(Equipment.GYRO, 1)); assertEquals(bad, plain.set(Equipment.DOWNLINK_RATE, 0)); assertEquals(bad, plain.set(Equipment.CAMERA_COVER, 1)); assertEquals(ok, plain.set(Equipment.HEATER, 1))
+        assertEquals(listOf(1, 2, 3), Rig(pictures = null).offered(), "no camera, no cover")
     }
 
     @Test fun needsContactLikeEveryOperatorCommand() {
@@ -72,7 +73,7 @@ class EquipmentTest {
         for (left in listOf(Equipment.HEATER_ON, Equipment.HEATER_OFF)) {
             val r = Rig(); assertEquals(ok, r.send(Opcode.SET_MODE, 1)); assertEquals(ok, r.set(Equipment.HEATER, left)); assertEquals(ok, r.set(Equipment.GYRO, 1))
             r.soc(20f); val s = r.status()
-            assertEquals(ModeReason.LOW_BATTERY, s.control!!.modeReason); assertEquals(listOf(Equipment.HEATER_AUTO, 1, missing, 0), s.equipment, "only the heater goes back")
+            assertEquals(ModeReason.LOW_BATTERY, s.control!!.modeReason); assertEquals(listOf(Equipment.HEATER_AUTO, 1, 0, 0), s.equipment, "only the heater goes back")
             assertEquals(Stage.REJECTED to Reason.LOW_BATTERY, r.set(Equipment.HEATER, Equipment.HEATER_ON)); assertEquals(ok, r.set(Equipment.HEATER, Equipment.HEATER_OFF))
             r.soc(90f); r.run(200); assertEquals(ok, r.set(Equipment.HEATER, Equipment.HEATER_ON))
         }
@@ -134,6 +135,44 @@ class EquipmentTest {
         }
     }
 
+    private fun Rig.chunks() = sink.packets.filterIsInstance<Packet.ImageChunk>()
+    private fun Rig.last() = sink.packets.filterIsInstance<Packet.Verification>().last().let { it.stage to it.reason }
+    /** 40 chunks: 1.31 s at the high rate and 10.5 s at the low one. */
+    private fun Rig.store() = images.save(ByteArray(40 * PacketCodec.MAX_CHUNK) { it.toByte() }, 0)
+    private fun Rig.secondsFor(item: Int): Double { val from = clock.mono; send(Opcode.GET_IMAGE, 0, item); while (last().first == Stage.ACCEPTED && clock.mono - from < 60_000) run(100); return (clock.mono - from) / 1000.0 }
+
+    @Test fun picturesTakeAsLongAsTheRadioNeeds() {
+        val r = Rig(mode = "MISSION"); val id = r.store()
+        assertEquals(1.31, r.secondsFor(id), 0.11); assertEquals(ok, r.last()); assertEquals((0 until 40).toList(), r.chunks().map { it.chunkIndex })
+        assertNull(r.sink.states.last()["downlinkBitRateBps"]); assertEquals(ok, r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_LOW))
+        assertEquals(125_000.0, (r.sink.states.last()["downlinkBitRateBps"] as Number).toDouble(), "told at once")
+        assertEquals(10.49, r.secondsFor(id), 0.11); assertEquals(80, r.chunks().size)
+        assertEquals(ok, r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_HIGH)); assertNull(r.sink.states.last()["downlinkBitRateBps"])
+    }
+
+    @Test fun overACableEverythingGoesAtOnce() {
+        val r = Rig(); val id = r.store(); r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_LOW); assertEquals(ok, r.send(Opcode.GET_IMAGE, 0, id)); assertEquals(40, r.chunks().size)
+    }
+
+    @Test fun aRateChangeActsOnAPictureThatIsOnItsWay() {
+        val r = Rig(mode = "MISSION"); val id = r.store(); r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_LOW)
+        r.send(Opcode.GET_IMAGE, 0, id); r.run(5000); val before = r.chunks().size; assertTrue(before in 18..21, "$before")
+        r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_HIGH); r.run(1100); assertEquals(40, r.chunks().size); assertEquals(ok, r.last())
+    }
+
+    @Test fun picturesWaitForEachOtherAndTheListHasALimit() {
+        val r = Rig(mode = "MISSION"); val a = r.store(); val b = r.store(); val first = r.send(Opcode.GET_IMAGE, 0, a); assertEquals(Stage.ACCEPTED, first.first)
+        repeat(FlightCore.MAX_TRANSFERS - 1) { assertEquals(Stage.ACCEPTED, r.send(Opcode.GET_IMAGE, 0, b).first) }
+        assertEquals(Stage.REJECTED to Reason.BUSY, r.send(Opcode.GET_IMAGE, 0, b)); r.run(1000L * 2 * FlightCore.MAX_TRANSFERS)
+        assertEquals(List(40) { a } + List(40 * (FlightCore.MAX_TRANSFERS - 1)) { b }, r.chunks().map { it.imageId })
+    }
+
+    @Test fun losingContactEndsTheTransfer() {
+        val r = Rig(mode = "MISSION"); val id = r.store(); r.send(Opcode.GET_IMAGE, 0, id); r.run(400); val sent = r.chunks().size; assertTrue(sent in 1..39)
+        r.schedule("MISSION", contact = false); r.run(3000); assertEquals(sent, r.chunks().size); assertEquals(Stage.REJECTED to Reason.NO_CONTACT, r.last())
+        r.schedule("MISSION"); r.run(200); assertEquals(sent, r.chunks().size, "nothing goes on by itself")
+    }
+
     @Test fun theBlockSurvivesTheCodecAndIsOptional() {
         val p = Rig().status(); assertNotNull(p.equipment); val bytes = PacketCodec.encode(p, 1)
         assertEquals(p, PacketCodec.decode(bytes).packet)
@@ -144,6 +183,7 @@ class EquipmentTest {
         val json = CraftProfile::class.java.getResourceAsStream("profiles/klsat-2.json")!!.bufferedReader().use { it.readText() }
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"spareGyro\"", "\"spareWheel\"")) }
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("[\"spareGyro\", \"cameraCover\"]", "\"spareGyro\"")) }
+        assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"lowBitRateBps\": 125000", "\"lowBitRateBps\": 2000000")) }
         assertEquals(emptySet(), CraftProfile.parse(json.replace("\"equipment\"", "\"other\"")).equipment)
     }
 }

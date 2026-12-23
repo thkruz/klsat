@@ -56,6 +56,8 @@ The cubesat looks after itself. After release it stops a fast tumble with the ma
 
 The ground can choose what it points at with `SET_POINTING`: the Sun, the Earth or nothing. Pointing at the Earth turns the camera straight down; the panels then get less sunlight. With nothing to point at, the wheels and magnetorquers rest and the craft drifts, and only a fast tumble is stopped. A restart or a low battery sets it back to the Sun.
 
+`SET_EQUIPMENT` sets the battery heater (automatic, on or off), the gyro in use (main or spare), the downlink rate and the camera cover. A profile lists the extra hardware under `equipment`, and the low rate as `lowBitRateBps` of its radio. In a contact, pictures go down at the rate of the radio.
+
 Its faces, inside and battery each have a temperature. Sunlight, the Earth and the electronics warm them, and they cool to space. A heater keeps the battery above its limit, because a battery below 0 degC takes no charge.
 
 An instructor can break parts of it with the `SET_FAULT` command: a wheel, the magnetorquers, a solar panel, the heater, the gyro or the battery. The cubesat does not report the failure, so the ground has to find it in the telemetry. `protocol/PROTOCOL.md` lists the failures.

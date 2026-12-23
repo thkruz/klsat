@@ -60,7 +60,8 @@ whether it arrives; without it every frame arrives, as over a cable.
 
 `powerW` is at the transmitter output, `systemTemperatureK` at the receiver input, and `lineLossDb` lies between either one
 and the antennas. `boresight` is a unit vector in body axes and `beamwidthDeg` the full width at half power. A direction
-gets the gain of the best antenna for it, never less than `floorGainDbi`.
+gets the gain of the best antenna for it, never less than `floorGainDbi`. `downlink` may also hold `lowBitRateBps`, a
+second rate that SET_EQUIPMENT can choose. `bitRateBps` is always the high one.
 
 Such a craft also sends its true state, after every `hello` and `schedule_ack`, when its transmitter goes on or off, and
 otherwise every 500 ms while it is awake:
@@ -73,6 +74,10 @@ SGP4 gives them) and `q` turns body vectors into that frame. This message stands
 it is sent in and out of contact, does not pass the modeled link, and must never be shown to an operator. In ENGINEERING
 link mode the ground treats the link as a cable. The craft's contact flag still follows its schedule. Protocol version
 stays 2: an older ground logs `sim_state` as an unknown message.
+
+While the craft sends at its low rate, `sim_state` also holds `"downlinkBitRateBps":125000`; without the field the rate is
+the one in the hello. It is sent at once when the rate changes. An older ground ignores it and works out the link for the
+high rate.
 
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
@@ -113,6 +118,7 @@ not matching the actual byte count, unknown APID, and application data shorter t
 | 8 | Image chunk | TM | on demand |
 | 9 | Verification | TM | on demand |
 | 10 | GPS | TM | 0.2 Hz |
+| 11 | Craft status | TM | 1 Hz |
 
 ## APID 1 Housekeeping
 
@@ -245,9 +251,10 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 | 8 | SET_GPS | `u8 receiver` (0 or 1), `u8 realCoordinates` (0 or 1) | instructor channel only; both values persist across restart; defaults receiver 1, real coordinates 0 |
 | 9 | SET_FAULT | `u8 fault`, `u8 active` (0 or 1) | instructor channel only; only a craft that models its hardware, others reject it as unknown; see Simulated failures |
 | 10 | SET_POINTING | `u8 target` (0 off, 1 Sun, 2 nadir) | only a craft with the `pointing` capability, others reject it as unknown; off or nadir may be refused with reason 10, see Pointing |
+| 11 | SET_EQUIPMENT | `u8 item`, `u8 setting` | only a craft with a list in the `equipment` capability, others reject it as unknown; see Equipment |
 
 A commandId already seen (kept across restarts, last 256) is answered with its stored final
-verification and has no second effect. In MISSION link mode, operator commands (1 to 5, and 10) are
+verification and has no second effect. In MISSION link mode, operator commands (1 to 5, 10 and 11) are
 rejected without contact; the ground refuses to send them and the flight refuses to act on them.
 Instructor commands (6, 7, 8, 9) ignore contact.
 
@@ -265,6 +272,33 @@ has turned: a turn takes minutes, and APID 11 shows the angle that is left. Adde
 The target stays until the next command, a restart of the flight program or a low battery. When a low battery puts the
 craft into SAFE, the target becomes SUN, and OFF and NADIR are rejected with reason 10 until the battery has recovered.
 
+### Equipment
+
+SET_EQUIPMENT sets one piece of equipment. The `equipment` capability in the hello lists the items a craft has, such as
+`[1,2,3,4]`; a hello without it means none. An item the craft does not have, and a setting it does not know, are rejected
+with reason 2. Added without a version change.
+
+| Item | Name | Setting 0 | Setting 1 | Setting 2 |
+|---|---|---|---|---|
+| 1 | HEATER | AUTO: the thermostat of the battery heater decides | ON | OFF |
+| 2 | GYRO | MAIN | SPARE | |
+| 3 | DOWNLINK_RATE | HIGH: `bitRateBps` of the hello | LOW: `lowBitRateBps` | |
+| 4 | CAMERA_COVER | OPEN | CLOSED: pictures come out black | |
+
+The command completes when the setting is made. APID 11 reports the settings, and other telemetry shows whether the
+equipment follows: a heater with a failed switch keeps the setting it was given and does not obey it. Both gyros answer in
+the same field of APID 2.
+
+Setting 0 is what the craft has after a start of the flight program. Settings stay until the next command, through a new
+schedule too. When a low battery puts the craft into SAFE, the heater goes back to AUTO, and ON is rejected with reason 10
+until the battery has recovered.
+
+A craft with a radio in MISSION link mode sends image chunks at its downlink rate, counted in real seconds whatever the
+schedule's rate. GET_IMAGE then completes when the last chunk is out. A change of the rate acts on a picture already on its
+way. Up to 4 pictures wait for the transmitter, the one being sent included, and one more is rejected with reason 6. When contact ends first, GET_IMAGE is
+rejected with reason 4 after its acceptance, and the ground asks again for the chunks it misses. Without a radio, and in
+ENGINEERING link mode, the chunks go out at once.
+
 ### Simulated failures
 
 SET_FAULT breaks or repairs one part of the modeled hardware. The craft carries out the command and says nothing more about
@@ -281,7 +315,7 @@ until they are switched off or the flight program restarts. Added without a vers
 | 6 | PANEL_PY | solar panel +Y gives no power |
 | 7 | HEATER_STUCK_OFF | the battery heater never switches on |
 | 8 | HEATER_STUCK_ON | the battery heater never switches off |
-| 9 | GYRO_DRIFT | the gyro reads 0.2 deg/s too much about body x |
+| 9 | GYRO_DRIFT | the main gyro reads 0.2 deg/s too much about body x; the spare one is not affected |
 | 10 | BATTERY_HALF | half of the battery cells are lost, with their charge |
 | 11 | POWER_LEAK | something draws 2.5 W more than it should |
 
@@ -396,7 +430,8 @@ packet summaries or subsystem rows.
 
 Actuators and solar panels of a craft that models them. Added without a version change: an older decoder rejects APID 11
 as unknown. Sent at 1 Hz while the link is live, not recorded during loss of signal. Application data after the secondary
-header, 49 bytes, 55 with the control block, 84 with the thermal block too, or 89 with the pointing block too:
+header, 49 bytes, 55 with the control block, 84 with the thermal block too, 89 with the pointing block too, or 93 with the
+equipment block too:
 
 | Offset | Type | Field |
 |---|---|---|
@@ -412,10 +447,12 @@ header, 49 bytes, 55 with the control block, 84 with the thermal block too, or 8
 | 83 | u8 | battery heater: 0 off, 1 on |
 | 84 | u8 | commanded pointing target: 0 off, 1 Sun, 2 nadir |
 | 85 | f32 | angle between the camera side and the center of the Earth, deg, as the craft works it out; NaN while not known |
+| 89 | 4 x u8 | equipment settings in the order of the items of SET_EQUIPMENT; 255 not fitted |
 
 The control block (offsets 49 to 54) was added without a version change: an older decoder ignores the bytes after 48,
 and a packet without the block says nothing about control. The thermal block (offsets 55 to 83) follows the same rule and
-comes only after a control block, and the pointing block (offsets 84 to 88) only after a thermal block. The battery temperature is BATT_T in housekeeping. A battery below 0 degC takes no charge.
+comes only after a control block, the pointing block (offsets 84 to 88) only after a thermal block, and
+the equipment block (offsets 89 to 92) only after a pointing block. The battery temperature is BATT_T in housekeeping. A battery below 0 degC takes no charge.
 
 EPS_GEN in housekeeping is the sum of the panels. When the battery is full the panels could give more than the craft
 takes; the packet reports what they could give. Fixtures `craft-*`, `invalid-short-craft`.
