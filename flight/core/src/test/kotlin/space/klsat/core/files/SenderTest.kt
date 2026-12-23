@@ -74,7 +74,7 @@ class SenderTest {
 
     @Test
     fun positiveAckLimitCancelsThenAbandons() {
-        val s = sender()
+        val s = sender(config = config.copy(ackLimit = 5))
         s.tick(0)
         drain(s, 0)
         val repeats = ArrayList<Pair<Long, Int>>()
@@ -82,6 +82,18 @@ class SenderTest {
         assertEquals((1..5).map { it * 5_000L to 0 } + (6..11).map { it * 5_000L to 1 }, repeats)
         assertEquals(SenderState.ABANDONED, s.state)
         assertEquals(Condition.ACK_LIMIT, s.condition)
+    }
+
+    @Test
+    fun aFadeOfTheDownlinkAloneDoesNotEndTheTransfer() {
+        val s = sender()
+        s.tick(0)
+        drain(s, 0) // nothing of it arrives, and the craft cannot know
+        for (t in 1_000L..300_000 step 1_000) s.nextPdu(t)
+        assertEquals(SenderState.WAITING, s.state)
+        s.receive(ackEof(), 300_000)
+        s.receive(done(), 301_000)
+        assertEquals(SenderState.COMPLETED, s.state)
     }
 
     @Test
