@@ -208,6 +208,8 @@ class VehicleStatus(
 interface VehicleModel {
     /** Start again from the initial state at this mission time. */
     fun reset(utcMs: Long)
+    /** Go on at another time with the state the craft has now. */
+    fun moveTo(utcMs: Long) = reset(utcMs)
     /** Move on to this mission time in the given operating mode. */
     fun advanceTo(utcMs: Long, mode: Int)
     val socPct: Double

@@ -79,6 +79,9 @@ class AttitudeControl(
     /** Angle between the Earth-facing side and the center of the Earth as the craft knows it. */
     var nadirAngleDeg: Double? = null; private set
 
+    /** The craft goes on at another time: what it knew of its attitude and of the Sun ([toSun], body axes) is carried over. */
+    fun moved(turn: Quat, toSun: Vec3) { attitude = attitude?.let { (turn * it).unit() }; if (sun != null) sun = toSun }
+
     fun reset() { mode = DETUMBLE; sun = null; attitude = null; nadirAngleDeg = null }
 
     /** One control cycle of [dt] seconds. Commands are held by [vehicle] until the next one. */

@@ -129,6 +129,26 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         followPhone(); refreshSurroundings(); updatePower(0.0); control?.reset()
     }
 
+    /**
+     * Battery, heat, wheels and body rate stay. The attitude stays the same relative to what the craft points at: to the Earth and the
+     * flight direction, or to the Sun and the orbit plane. So a craft that was pointing still points.
+     */
+    override fun moveTo(utcMs: Long) {
+        if (!started) return reset(utcMs)
+        val before = pointingFrame(this.utcMs)
+        this.utcMs = utcMs; refreshSurroundings()
+        if (phoneAttitude == null) {
+            val turn = pointingFrame(utcMs) * before.conjugate()
+            attitude = (turn * attitude).unit(); control?.moved(turn, attitude.conjugate().rotate(toSun))
+        }
+        followPhone(); updatePower(0.0)
+    }
+
+    private fun pointingFrame(utcMs: Long): Quat {
+        val o = orbit.at(utcMs); val x = Vec3(1.0, 0.0, 0.0); val y = Vec3(0.0, 1.0, 0.0)
+        return if (control?.target == Pointing.NADIR) Quat.fromPairs(x, y, o.r * -1.0, o.v) else Quat.fromPairs(x, y, Sun.position(utcMs) - o.r, o.r cross o.v)
+    }
+
     override fun advanceTo(utcMs: Long, mode: Int) {
         if (!started) reset(utcMs)
         baseLoadW = if (mode == 1) spec.loadNominalW else spec.loadSafeW

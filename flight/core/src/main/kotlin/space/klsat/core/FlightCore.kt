@@ -538,7 +538,7 @@ class FlightCore(
         power = s.power; socWh = power.initialSocPct.coerceIn(0.0, 100.0) * power.capacityWh / 100.0
         lastTick = now
         environment?.let { sun = it.sun(s.startUtcMs) }
-        vehicle?.reset(s.startUtcMs)
+        if (s.keepState) vehicle?.moveTo(s.startUtcMs) else vehicle?.reset(s.startUtcMs)
         refreshModel()
         missionId = s.missionId
         sink.sendText(Json.write(linkedMapOf("type" to "schedule_ack", "missionId" to s.missionId)))
