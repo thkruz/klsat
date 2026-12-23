@@ -529,7 +529,7 @@ and Keep Alive. While File Data is still unsent, repeats and new segments take t
 acknowledged. A Finished for a transaction that the craft does not know gets an ACK with status undefined; a NAK for one gets
 nothing.
 
-**Timers** count only time in contact: positive ACK 5 s with 5 repeats, inactivity 600 s on both sides, NAK 10 s on the
+**Timers** count only time in contact: positive ACK 5 s with 119 repeats (ten minutes; EOF (cancel) 5 repeats), inactivity 600 s on both sides, NAK 10 s on the
 ground. At a fault the craft sends EOF with the condition (cancel). A picture that cannot be read is condition 4.
 
 The craft's inactivity timer runs once its EOF is out and no repeat is waiting to be sent; any PDU of the transaction

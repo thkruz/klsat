@@ -20,8 +20,13 @@ data class SenderConfig(
     /** File octets in one File Data PDU. */
     val segmentSize: Int = 1024,
     val ackTimeoutMs: Long = 5_000,
-    /** Repeats of an EOF before the Positive ACK Limit fault. */
-    val ackLimit: Int = 5,
+    /**
+     * Repeats of the EOF at the end of the file before the Positive ACK Limit fault. With the timeout this is ten minutes,
+     * like [inactivityMs]: the ground cannot answer while only the downlink is out, and a fade shorter than this must not lose the file.
+     */
+    val ackLimit: Int = 119,
+    /** The same for the EOF (cancel), which has no file left to save. */
+    val cancelAckLimit: Int = 5,
     val inactivityMs: Long = 600_000,
     val crc: Boolean = false,
     val entityIdLength: Int = 2,
@@ -139,7 +144,7 @@ class Sender(
         if (awaitingAck && !eofDue) {
             ackElapsed += passed
             if (ackElapsed >= config.ackTimeoutMs) {
-                if (retries >= config.ackLimit) return fault(Condition.ACK_LIMIT)
+                if (retries >= if (state == SenderState.CANCELING) config.cancelAckLimit else config.ackLimit) return fault(Condition.ACK_LIMIT)
                 retries++
                 eofDue = true
             }

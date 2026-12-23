@@ -247,7 +247,7 @@ class PictureTransferTest {
     fun aCanceledPictureCanBeAskedForAgain() {
         val store = MemoryImageStore(); val data = picture(3000); val id = store.save(data, 5)
         val s = station(LinkRig(store = store)); s.listening = false
-        val first = s.number(s.getImage(id)); s.step(32_000)
+        val first = s.number(s.getImage(id)); s.step(602_000)
         assertEquals(Condition.ACK_LIMIT, (s.bodies.last() as PduBody.Eof).condition)
         val again = s.number(s.getImage(id))
         assertNotEquals(first, again)
