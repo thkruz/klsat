@@ -84,6 +84,10 @@ class Craft(
     }
     private val controlled = listOf(Component.ATTITUDE, Component.GYRO, Component.MAGNETOMETER, Component.SUN_SENSOR).all { uses(it, Source.SIMULATED) }
     init {
+        // A phone has neither a second gyro nor a cover.
+        if (CraftProfile.SPARE_GYRO in profile.equipment && uses(Component.GYRO, Source.SIMULATED)) vehicle.fit(Equipment.GYRO)
+        if (CraftProfile.CAMERA_COVER in profile.equipment && uses(Component.CAMERA, Source.SIMULATED) && pictures != null) vehicle.fit(Equipment.CAMERA_COVER)
+        if (profile.radio?.downlinkLowBps != null) vehicle.fit(Equipment.DOWNLINK_RATE)
         profile.control?.takeIf { controlled }?.let { spec ->
             vehicle.control = AttitudeControl(spec, profile.vehicle, profile.camera?.let { NadirSpec(it.boresight, it.up) }, ::onboardModel) {
                 val s = simulatedSensors(); fun vec(a: FloatArray) = Vec3(a[0].toDouble(), a[1].toDouble(), a[2].toDouble())
@@ -102,7 +106,7 @@ class Craft(
         return SensorsSample(
             vehicle.sunSensorLux.toFloat(), 0f, null,
             vec(Vec3.ZERO, 0.02, 2),         // free fall: noise only
-            vec(if (vehicle.has(Fault.GYRO_DRIFT)) vehicle.rate + Vec3(Fault.GYRO_DRIFT_RAD_S, 0.0, 0.0) else vehicle.rate, 0.0002, 8), vec(vehicle.fieldBodyUt, 0.1, 5), clock.monoMs(),
+            vec(if (vehicle.has(Fault.GYRO_DRIFT) && vehicle.setting(Equipment.GYRO) != Equipment.GYRO_SPARE) vehicle.rate + Vec3(Fault.GYRO_DRIFT_RAD_S, 0.0, 0.0) else vehicle.rate, 0.0002, 8), vec(vehicle.fieldBodyUt, 0.1, 5), clock.monoMs(),
         )
     }
 
@@ -144,7 +148,11 @@ class Craft(
     val camera: CameraProvider? = when (inUse[Component.CAMERA]) {
         Source.PHONE -> phone!!.camera
         // The view is fixed here, on the core's thread: the craft moves on while the picture is made.
-        Source.SIMULATED -> pictures?.let { p -> object : CameraProvider { override fun capture(callback: (CaptureResult) -> Unit) = p.take(cameraView(), callback) } }
+        Source.SIMULATED -> pictures?.let { p -> object : CameraProvider { override fun capture(callback: (CaptureResult) -> Unit) {
+            if (vehicle.setting(Equipment.CAMERA_COVER) != Equipment.COVER_CLOSED) return p.take(cameraView(), callback)
+            val c = profile.camera
+            callback(CaptureResult.Success(DarkPicture.jpeg(c?.widthPx ?: 640, c?.heightPx ?: 480)))
+        } } }
         else -> null
     }
 

@@ -1,6 +1,7 @@
 package space.klsat.craft
 
 import space.klsat.core.AttitudeProvider
+import space.klsat.core.Equipment
 import space.klsat.core.Pointing
 import space.klsat.core.SunModel
 import space.klsat.core.VehicleModel
@@ -82,6 +83,18 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     }
     override val canPoint get() = control != null
     override fun setPointing(target: Int) = control?.aim(target) ?: false
+
+    /** Every craft with a thermal model has the heater; [fit] adds the rest. Settings stay through [reset], like the pointing target. */
+    private val settings = IntArray(Equipment.COUNT) { if (it + 1 == Equipment.HEATER) Equipment.HEATER_AUTO else Equipment.NOT_FITTED }
+    /** Add equipment that this craft carries. */
+    fun fit(item: Int) { settings[item - 1] = 0 }
+    override val equipment get() = settings.toList()
+    fun setting(item: Int) = settings[item - 1]
+    override fun setEquipment(item: Int, setting: Int): Boolean {
+        if (item !in 1..Equipment.COUNT || settings[item - 1] == Equipment.NOT_FITTED || setting !in 0 until Equipment.SETTINGS[item - 1]) return false
+        settings[item - 1] = setting
+        return true
+    }
     private val capacityWh get() = if (has(Fault.BATTERY_HALF)) spec.capacityWh / 2 else spec.capacityWh
 
     private var started = false
@@ -188,7 +201,12 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
         val used = if (generationW > 0) ((loadW + batteryW) / generationW).coerceIn(0.0, 1.0) else 0.0
         val lost = if (batteryW > 0) batteryW * (1 - spec.chargeEfficiency) else amps * amps * BATTERY_OHM
         thermal.step(dt, s, panels.map { it * used }, loadW - heaterW, lost)
-        thermal.switchHeater(if (has(Fault.HEATER_STUCK_OFF)) false else if (has(Fault.HEATER_STUCK_ON)) true else null)
+        // A failed switch does not follow the command.
+        thermal.switchHeater(when {
+            has(Fault.HEATER_STUCK_OFF) -> false
+            has(Fault.HEATER_STUCK_ON) -> true
+            else -> when (setting(Equipment.HEATER)) { Equipment.HEATER_ON -> true; Equipment.HEATER_OFF -> false; else -> null }
+        })
     }
     private val heaterW get() = if (thermal.heaterOn) spec.thermal.heaterW else 0.0
 

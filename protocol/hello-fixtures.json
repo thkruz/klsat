@@ -16,7 +16,7 @@
  },
  {
   "name": "hello-sim-klsat-2",
-  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"sim\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":false},\"device\":{\"manufacturer\":\"KLSAT\",\"model\":\"Simulator\"},\"craft\":{\"id\":\"klsat-2\",\"name\":\"KLSAT-2\",\"attitudeReference\":\"inertial\",\"radio\":{\"downlink\":{\"frequencyHz\":2245000000,\"powerW\":1,\"bitRateBps\":1000000,\"requiredEbN0Db\":6},\"uplink\":{\"frequencyHz\":2067000000,\"systemTemperatureK\":500,\"bitRateBps\":32000,\"requiredEbN0Db\":11},\"lineLossDb\":1,\"antennas\":[{\"boresight\":[0,0,1],\"peakGainDbi\":6,\"beamwidthDeg\":90,\"floorGainDbi\":-12},{\"boresight\":[0,0,-1],\"peakGainDbi\":6,\"beamwidthDeg\":90,\"floorGainDbi\":-12}]}}}",
+  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"sim\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":false},\"device\":{\"manufacturer\":\"KLSAT\",\"model\":\"Simulator\"},\"craft\":{\"id\":\"klsat-2\",\"name\":\"KLSAT-2\",\"attitudeReference\":\"inertial\",\"radio\":{\"downlink\":{\"frequencyHz\":2245000000,\"powerW\":1,\"bitRateBps\":1000000,\"lowBitRateBps\":125000,\"requiredEbN0Db\":6},\"uplink\":{\"frequencyHz\":2067000000,\"systemTemperatureK\":500,\"bitRateBps\":32000,\"requiredEbN0Db\":11},\"lineLossDb\":1,\"antennas\":[{\"boresight\":[0,0,1],\"peakGainDbi\":6,\"beamwidthDeg\":90,\"floorGainDbi\":-12},{\"boresight\":[0,0,-1],\"peakGainDbi\":6,\"beamwidthDeg\":90,\"floorGainDbi\":-12}]}}}",
   "device": { "manufacturer": "KLSAT", "model": "Simulator" },
   "craft": { "id": "klsat-2", "name": "KLSAT-2", "attitudeReference": "inertial" }
  }

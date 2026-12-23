@@ -26,7 +26,7 @@
   "faceToInsideWPerK": 0.25, "insideToBatteryWPerK": 0.07, "heaterW": 1.3, "heaterOnC": 8, "heaterOffC": 11, "initialC": 20
  },
  "radio": {
-  "downlink": { "frequencyHz": 2245000000, "powerW": 1, "bitRateBps": 1000000, "requiredEbN0Db": 6 },
+  "downlink": { "frequencyHz": 2245000000, "powerW": 1, "bitRateBps": 1000000, "lowBitRateBps": 125000, "requiredEbN0Db": 6 },
   "uplink": { "frequencyHz": 2067000000, "systemTemperatureK": 500, "bitRateBps": 32000, "requiredEbN0Db": 11 },
   "lineLossDb": 1,
   "antennas": [
@@ -35,6 +35,7 @@
   ]
  },
  "camera": { "boresight": [0, -1, 0], "up": [0, 0, 1], "fovDeg": 37, "widthPx": 1280, "heightPx": 720 },
+ "equipment": ["spareGyro", "cameraCover"],
  "sources": {
   "attitude": "auto",
   "gyro": "auto",

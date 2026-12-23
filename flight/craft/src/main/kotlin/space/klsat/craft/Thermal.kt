@@ -54,9 +54,9 @@ class Thermal(private val spec: ThermalSpec) {
 
     fun reset() { facesC = List(6) { spec.initialC }; insideC = spec.initialC; batteryC = spec.initialC; heaterOn = false }
 
-    /** Thermostat of the battery heater. [stuck] is a failed switch, null when it works. */
-    fun switchHeater(stuck: Boolean?) {
-        heaterOn = stuck ?: (batteryC < spec.heaterOnC || heaterOn && batteryC < spec.heaterOffC)
+    /** Thermostat of the battery heater. [forced] is a commanded or a failed switch, null leaves it to the thermostat. */
+    fun switchHeater(forced: Boolean?) {
+        heaterOn = forced ?: (batteryC < spec.heaterOnC || heaterOn && batteryC < spec.heaterOffC)
     }
 
     /** Move on by [dt] seconds. [electricW] leaves each face as power; [insideW] and [batteryW] are given off as heat, the heater apart. */

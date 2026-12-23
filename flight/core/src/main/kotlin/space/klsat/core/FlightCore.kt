@@ -77,6 +77,8 @@ class FlightCore(
         const val CAPTURE_TIMEOUT_MS = 10_000L
         /** Most chunk ranges in one GET_IMAGE. */
         const val MAX_IMAGE_RANGES = 32
+        /** Pictures that may wait for the transmitter at once. */
+        const val MAX_TRANSFERS = 4
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
@@ -102,6 +104,11 @@ class FlightCore(
         const val ENVIRONMENT_STEP_S = 10.0
     }
 
+    /** A picture on its way down at the radio's bit rate. [next] is the index in [wanted] of the chunk to send next. */
+    private class Transfer(val commandId: Long, val imageId: Int, val data: ByteArray, val crc: Long, val chunkCount: Int, val wanted: List<Int>, var next: Int = 0)
+    private val transfers = ArrayDeque<Transfer>()
+    /** When the transmitter has finished the chunks sent so far, in monotonic ms. */
+    private var transmitterFreeAt = 0.0
     /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
     private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
     private class Finished(val token: Long, val result: CaptureResult)
@@ -131,8 +138,9 @@ class FlightCore(
     var lastCommandMono: Long? = null; private set
 
     /** The link layer reports its connection here; [token] identifies the socket, so a late close of an old one is ignored. */
-    @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++ }
-    @Synchronized fun linkClosed(token: Any) { if (linkToken === token) linkToken = null }
+    @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear() }
+    /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
+    @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear() } }
 
     @Synchronized fun takeInstruction(): ContactInstruction? = instruction.also { instruction = null }
 
@@ -146,7 +154,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -218,6 +226,7 @@ class FlightCore(
             "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
             "imageRanges" to true, "pointing" to (vehicle?.canPoint == true),
+            "equipment" to vehicle?.equipment.orEmpty().mapIndexedNotNull { i, s -> (i + 1).takeIf { s != Equipment.NOT_FITTED } },
         ),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
@@ -236,7 +245,7 @@ class FlightCore(
         val utcMs = missionUtcMs(); val state = environment?.simState(utcMs) ?: return
         sink.sendText(Json.write(linkedMapOf("type" to "sim_state", "utcMs" to utcMs, "rate" to (if (schedule == null) 1.0 else schedule!!.rate.toDouble()),
             "linkMode" to (if (linkMode == LinkMode.MISSION) "MISSION" else "ENGINEERING"), "transmitting" to linkUp(),
-            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q)))
+            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q) + (if (lowRate()) mapOf("downlinkBitRateBps" to downlinkBps()) else emptyMap())))
     }
 
     /** Set the base policy of a channel (0 PHYSICAL, 1 SIMULATED, 2 AUTO). */
@@ -294,6 +303,7 @@ class FlightCore(
         if (now >= nextSimState || linkUp() != simStateLinkUp) { simStateLinkUp = linkUp(); sendSimState(now) }
         updateGps()
         pollCapture(now)
+        sendTransfers(now)
         pollBattery()
         checkBattery(now)
         if (linkUp() && recorder.isNotEmpty()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
@@ -509,13 +519,24 @@ class FlightCore(
     /** Below the charge that a return to NOMINAL needs. */
     private fun batteryTooLow() = config.lowBattery?.let { r -> chargePct(clock.monoMs())?.let { it < r.nominalFromPct } } ?: false
 
+    /** The charge fell below the lower limit and has not reached the upper one since. */
+    private var batteryLow = false
+    /** Commands that would drain the battery are refused, in every mode. */
+    private fun savingBattery() = batteryLow && batteryTooLow()
+
     /** Save the battery without waiting for the ground. The way back to NOMINAL is always a command. */
     private fun checkBattery(now: Long) {
         val rule = config.lowBattery ?: return
-        if (mode != 1 || (chargePct(now) ?: return) >= rule.safeBelowPct) return
-        mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
-        // The panels are what fills it again.
+        val pct = chargePct(now) ?: return
+        if (pct >= rule.nominalFromPct) batteryLow = false
+        if (pct >= rule.safeBelowPct) return
+        val isNew = !batteryLow; batteryLow = true
+        // The panels are what fills it again. Doing this at every check also catches what was set while the charge was unknown.
         if (vehicle?.canPoint == true) vehicle.setPointing(Pointing.SUN)
+        // A heater left on drains the battery; one left off lets it freeze, and a frozen battery takes no charge.
+        if (isNew || vehicle?.equipment?.get(Equipment.HEATER - 1) == Equipment.HEATER_ON) vehicle?.setEquipment(Equipment.HEATER, Equipment.HEATER_AUTO)
+        if (mode != 1) return
+        mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
         log("low battery: NOMINAL to SAFE")
     }
 
@@ -595,7 +616,8 @@ class FlightCore(
         if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2,
             Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg),
             v.tempC?.let { Packet.CraftStatus.Thermal(it, v.heaterOn) },
-            if (v.tempC != null) Packet.CraftStatus.PointingState(v.pointing, v.nadirAngleDeg) else null))
+            if (v.tempC != null) Packet.CraftStatus.PointingState(v.pointing, v.nadirAngleDeg) else null,
+            if (v.tempC != null) vehicle.equipment else null))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {
@@ -633,12 +655,22 @@ class FlightCore(
         if (pending?.commandId == id) {
             sendPacket(Packet.Verification(clock.utcMs(), false, id, Stage.ACCEPTED, Reason.DUPLICATE, ByteArray(0))); return
         }
+        if (transfers.any { it.commandId == id }) {
+            sendPacket(Packet.Verification(clock.utcMs(), false, id, Stage.ACCEPTED, Reason.DUPLICATE, ByteArray(0))); return
+        }
         cmdLog[id]?.let {
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
         val op = c.opcode
-        if (op !in 1..8 && !(op == Opcode.SET_FAULT && vehicle != null) && !(op == Opcode.SET_POINTING && vehicle?.canPoint == true)) return reject(id, Reason.UNKNOWN_OPCODE)
-        if (op <= 5 || op == Opcode.SET_POINTING) {
+        val known = when (op) {
+            in 1..8 -> true
+            Opcode.SET_FAULT -> vehicle != null
+            Opcode.SET_POINTING -> vehicle?.canPoint == true
+            Opcode.SET_EQUIPMENT -> vehicle?.equipment != null
+            else -> false
+        }
+        if (!known) return reject(id, Reason.UNKNOWN_OPCODE)
+        if (op <= 5 || op == Opcode.SET_POINTING || op == Opcode.SET_EQUIPMENT) {
             if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
             if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
         }
@@ -654,7 +686,9 @@ class FlightCore(
                 if (interval != null && interval > ENG_INTERVAL_MAX_S) return reject(id, Reason.BAD_ARGUMENTS)
                 if (m == 1 && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
                 verify(id, Stage.ACCEPTED, 0)
-                mode = m; modeReason = ModeReason.COMMAND
+                // SAFE again changes nothing about why the craft is there.
+                if (!(m == 0 && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow())) modeReason = ModeReason.COMMAND
+                mode = m
                 if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
                 kv.putString(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
                 refreshModel()
@@ -685,16 +719,14 @@ class FlightCore(
                 val count = maxOf(1, (data.size + PacketCodec.MAX_CHUNK - 1) / PacketCodec.MAX_CHUNK)
                 val ranges = List((c.args.size - 2) / 4) { val first = a.short.toInt() and 0xFFFF; first until first + (a.short.toInt() and 0xFFFF) }
                 if (ranges.any { it.isEmpty() || it.last >= count }) return reject(id, Reason.BAD_ARGUMENTS)
+                if (transfers.size >= MAX_TRANSFERS) return reject(id, Reason.BUSY)
                 verify(id, Stage.ACCEPTED, 0)
                 // Every chunk goes out once, however the ranges overlap.
                 val wanted = if (ranges.isEmpty()) (0 until count).toList() else ranges.flatten().distinct().sorted()
-                val crc = Crc.crc32(data)
-                for (k in wanted) {
-                    val from = k * PacketCodec.MAX_CHUNK
-                    val to = minOf(data.size, from + PacketCodec.MAX_CHUNK)
-                    sendPacket(Packet.ImageChunk(clock.utcMs(), false, imgId, k, count, data.size.toLong(), crc, data.copyOfRange(from, to)))
-                }
-                verify(id, Stage.COMPLETED, 0, u16b(imgId) + u16b(count))
+                val now = clock.monoMs()
+                if (transfers.isEmpty()) transmitterFreeAt = maxOf(transmitterFreeAt, now.toDouble())
+                transfers.addLast(Transfer(id, imgId, data, Crc.crc32(data), count, wanted))
+                sendTransfers(now)
             }
             Opcode.SET_GPS -> {
                 // args: u8 receiver (0 off, 1 on), u8 realCoordinates (0 not sent, 1 sent). Both kept across restarts.
@@ -725,9 +757,18 @@ class FlightCore(
                 if (c.args.size != 1) return reject(id, Reason.BAD_ARGUMENTS)
                 val target = c.args[0].toInt() and 0xFF
                 // Saving the battery comes first until it has recovered.
-                if (target in listOf(Pointing.OFF, Pointing.NADIR) && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
+                if (target in listOf(Pointing.OFF, Pointing.NADIR) && savingBattery()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setPointing(target)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.SET_EQUIPMENT -> {
+                // args: u8 item, u8 setting, see Equipment. Not kept across restarts: a restarted craft has setting 0 everywhere.
+                if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
+                val item = c.args[0].toInt() and 0xFF; val setting = c.args[1].toInt() and 0xFF
+                if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && savingBattery()) return reject(id, Reason.LOW_BATTERY)
+                if (!vehicle!!.setEquipment(item, setting)) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
+                if (item == Equipment.DOWNLINK_RATE) sendSimState(clock.monoMs())
             }
             Opcode.CLEAR_OVERRIDE -> {
                 if (c.args.size != 1 || (c.args[0].toInt() and 0xFF) >= CHANNEL_COUNT) return reject(id, Reason.BAD_ARGUMENTS)
@@ -735,6 +776,33 @@ class FlightCore(
                 ovUntil[c.args[0].toInt() and 0xFF] = -1
                 verify(id, Stage.COMPLETED, 0)
             }
+        }
+    }
+
+    private fun lowRate() = config.radio?.downlinkLowBps != null && vehicle?.equipment?.get(Equipment.DOWNLINK_RATE - 1) == Equipment.RATE_LOW
+    private fun downlinkBps() = config.radio!!.let { if (lowRate()) it.downlinkLowBps!! else it.downlinkBps }
+
+    /**
+     * Send what the transmitter has time for. A craft with a radio sends chunks at its bit rate, in real seconds; without
+     * one, or in ENGINEERING, everything goes at once. Out of contact the rest is dropped: the ground asks again for what
+     * it misses. Telemetry between the chunks is not counted.
+     */
+    private fun sendTransfers(now: Long) {
+        while (true) {
+            val t = transfers.firstOrNull() ?: return
+            if (!linkUp()) { transfers.removeFirst(); reject(t.commandId, Reason.NO_CONTACT); continue }
+            val paced = config.radio != null && linkMode == LinkMode.MISSION
+            while (t.next < t.wanted.size) {
+                if (paced && transmitterFreeAt > now) return
+                val k = t.wanted[t.next++]; val from = k * PacketCodec.MAX_CHUNK
+                val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
+                sendPacket(Packet.ImageChunk(clock.utcMs(), false, t.imageId, k, t.chunkCount, t.data.size.toLong(), t.crc, part))
+                if (paced) transmitterFreeAt += part.size * 8000.0 / downlinkBps()
+            }
+            // The last chunk has to be out before the transfer counts as done.
+            if (paced && transmitterFreeAt > now) return
+            transfers.removeFirst()
+            verify(t.commandId, Stage.COMPLETED, 0, u16b(t.imageId) + u16b(t.chunkCount))
         }
     }
 
