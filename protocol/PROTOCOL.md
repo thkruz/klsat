@@ -506,10 +506,14 @@ hello. It leaves the offer out, and ignores a `"link":1`, when
 
 - its stored state is damaged or cannot be read, or the numbers belong to other keys,
 - no association for uplink VC 1 works, or
-- its last attempt to store keys or numbers failed. It tries once more before the hello and offers the link if that works.
+- it cannot store its numbers. Before each hello it stores those of its first downlink frames, even when earlier ones are
+  left, and offers the link only if that works. They count from the last number used, so a new connection takes no more.
 
-Then all packets are plain, SAFE among them. A write that fails during a connection does not end the link: SAFE is still
-carried out, and the next hello has no offer. A craft that allows `link_reset` always makes the offer, because the ground can
+Then all packets are plain, SAFE among them. A write that fails during a connection does not end the link at once: SAFE is
+still carried out. When the stored downlink numbers of a channel run out and no more can be stored, such a craft closes the
+connection itself, with code 1000. It does so while some 250 numbers are left, so that answers, that to SAFE too, still go
+out. Pictures on their way end without a final answer, and recorded frames wait. The craft connects again after its usual
+pause. If it still cannot store numbers, that hello has no offer, and telemetry and answers go on as plain packets. A craft that allows `link_reset` always makes the offer, because the ground can
 repair its state.
 
 ### Downlink
@@ -626,7 +630,7 @@ stored in one write, and each procedure that changes them is stored before its r
   rejected in this way can still run if the craft restarts and the same frame is sent again, because its number was not kept.
 - **Downlink numbers** are used only when a limit at or above them has been stored, up to 4096 ahead, so after a restart they
   may jump. The next limit is stored when half of that is used up. If that keeps failing until the rest is used up, the
-  channel stops until it succeeds.
+  channel stops until it succeeds. A craft without `link_reset` closes the connection before that (see Agreement).
 - **Frame counts** are stored up to 128 ahead. After the end of a connection they go on without a gap; after a crash they jump.
 - **FARM-1** is stored with frames that pass security, and at the end of a connection. Refused frames cause no write.
 

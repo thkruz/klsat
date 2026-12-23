@@ -95,12 +95,13 @@ class SpaceLink(
 
     /**
      * Why the craft must not offer the link in its next hello, or null when it may. SAFE has to come through, so a craft
-     * that nobody can reset over the connection asks for plain packets as soon as its state is damaged or not stored.
+     * that nobody can reset over the connection asks for plain packets as soon as its state is damaged or not stored. To
+     * find out it stores the numbers of the first frames now: a store can be full although it could be read.
      */
     fun withheld(): SpaceLinkUse? = when {
         config.allowReset -> null
         !security.safeChannelWorks() -> SpaceLinkUse.DAMAGED
-        storeFails && !security.save() -> SpaceLinkUse.NOT_STORED
+        !security.reserveNow(listOf(LIVE, PLAYBACK, IMAGES), CLOSE_AHEAD) -> SpaceLinkUse.NOT_STORED
         else -> null
     }
     private val farm = saved(KEY_FARM, 3)?.takeIf { it[1] < 2 }?.let { Farm1(vr = it[0], lockout = it[1] == 1, farmB = it[2]) } ?: Farm1()
@@ -119,6 +120,12 @@ class SpaceLink(
 
     /** Counts frames of all channels. */
     var framesSent = 0L
+        private set
+    /**
+     * Numbers cannot be stored and those of a channel run out, on a craft without `link_reset`. The connection has to end
+     * while the rest still lasts for answers, so that the next one uses plain packets.
+     */
+    var runningOut = false
         private set
     /** Until [framesSent] gets here, the stored counts are ahead of the used ones. */
     private var countsReach = 0L
@@ -142,7 +149,8 @@ class SpaceLink(
 
     /** Queues a packet; frames that are full go out. Without a working security association nothing may be sent. */
     fun send(vc: Int, packet: ByteArray) {
-        if (usable(vc)) { silent.remove(vc); emit(vc, packet.size / 1000 + 2) { channel.send(vc, packet) } }
+        val atMost = packet.size / 1000 + 2
+        if (usable(vc, atMost)) { silent.remove(vc); emit(vc, atMost) { channel.send(vc, packet) } }
         else if (silent.add(vc)) log("virtual channel $vc has no working security association, or its numbers cannot be stored: its packets are dropped")
     }
 
@@ -169,11 +177,11 @@ class SpaceLink(
     }
 
     /** A connection begins to use frames. */
-    fun open() { transmitting = true; reportAgain() }
+    fun open() { transmitting = true; runningOut = false; reportAgain() }
 
     /** The connection is gone and parts of packets with it. All states and numbers stay. */
     fun close() {
-        channel.drop(); segments.clear()
+        channel.drop(); segments.clear(); runningOut = false
         if (countsReach > framesSent) saveCounts(0)
         saveFarm()
         security.close()
@@ -190,8 +198,13 @@ class SpaceLink(
         for (f in frames()) { framesSent++; lastFrameAt = nowMs(); sendCadu(Cadu.encode(f)) }
     }
 
-    /** A working association, and frame numbers on disk for the longest packet. */
-    private fun usable(vc: Int) = security.canSend(vc, FRAMES_AHEAD)
+    /** A working association, and frame numbers on disk: for the longest packet, or while [runningOut] for [atMost] frames. */
+    private fun usable(vc: Int, atMost: Int = 2): Boolean {
+        if (config.allowReset) return security.canSend(vc, FRAMES_AHEAD)
+        if (security.canSend(vc, CLOSE_AHEAD)) return true
+        if (security.hasSender(vc)) runningOut = true
+        return security.canSend(vc, atMost)
+    }
 
     private fun clcw() = farm.report(LIVE).encode().asList()
     private fun fsr() = security.fsr().asList()
@@ -357,6 +370,8 @@ class SpaceLink(
         private const val COUNTS_AHEAD = 128
         /** More than the frames of the longest space packet, 65542 octets, and what was queued before it. */
         private const val FRAMES_AHEAD = 64
+        /** More than a whole recorder takes, which goes out in one tick, and enough for answers until the connection is closed. */
+        private const val CLOSE_AHEAD = 256
         private const val TM_SECURITY_HEADER = 14
         private const val TC_SECURITY_HEADER = 6
         private const val KEY_FARM = "farm"

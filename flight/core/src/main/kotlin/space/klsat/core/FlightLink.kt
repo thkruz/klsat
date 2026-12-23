@@ -63,6 +63,8 @@ class FlightLink(
             val now = clock.monoMs()
             if (sink.socket == null && !connecting && now >= nextConnectAt) connect(now)
             try { core.tick(now) } catch (e: Exception) { log("tick error: $e") }
+            // The usual close and retry; the socket sends what waits in it first. Closing it again does nothing.
+            core.connectionToClose?.let { (it as? WebSocket)?.close(1000, "space link numbers") }
             try { onTick(now) } catch (e: Exception) { log("tick hook error: $e") }
             try { Thread.sleep(tickMs) } catch (e: InterruptedException) { return }
         }

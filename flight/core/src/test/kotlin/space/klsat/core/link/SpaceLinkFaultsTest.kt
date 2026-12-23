@@ -146,6 +146,92 @@ class SpaceLinkFaultsTest {
     }
 
     @Test
+    fun aGoodStateOnAFullStoreIsNotOffered() {
+        val disk = Disk(); connected(LinkRig(disk, link = noReset())).run { command(Opcode.PING); disconnect() }
+        disk.full = true
+        val r = LinkRig(disk, link = noReset()).also { it.ground.nextId = 500 }; r.connect(); r.step(1500)
+        assertFalse(offered(r)); assertEquals(SpaceLinkUse.NOT_STORED, r.core.spaceLinkUse)
+        assertTrue(r.ground.frames.isEmpty() && r.plain.any { it.packet is Packet.Housekeeping })
+        r.send(r.packet(Opcode.PING)); r.step(50); assertEquals(done, r.answers(r.plain).map { it.stage })
+        assertEquals(done, plainSafe(r))
+    }
+
+    /** Fills the store and lets the craft fly until it wants the connection closed. */
+    private fun runOut(r: LinkRig, disk: Disk) {
+        disk.full = true; r.core.setAttitudePeriodMs(100)
+        var ticks = 0
+        while (r.core.connectionToClose == null) { r.step(50); assertTrue(++ticks < 20_000, "still open after ${r.ground.frames.size} frames") }
+    }
+
+    @Test
+    fun aCraftWithoutResetClosesTheConnectionBeforeItsNumbersRunOut() {
+        val disk = Disk(); val r = connected(LinkRig(disk, link = noReset())); r.command(Opcode.SET_MODE, 1)
+        r.step(5000); assertNull(r.core.connectionToClose)
+        runOut(r, disk)
+        assertEquals(done, safe(r), "the answer still goes out"); assertEquals(0, r.core.mode)
+        val before = r.ground.packets.map { it.packet }.filterIsInstance<Packet.Housekeeping>().size
+        r.disconnect(); assertNull(r.core.connectionToClose)
+        r.connect(); r.step(3000)
+        assertFalse(offered(r)); assertEquals(done, plainSafe(r)); assertNull(r.core.connectionToClose)
+        // Nothing was lost on the way: the sequence counts go on without a gap.
+        val hk = (r.ground.packets + r.plain).filter { it.packet is Packet.Housekeeping }.map { it.sequence }
+        assertTrue(hk.size > before); assertEquals(hk.indices.map { (hk[0] + it) and 0x3FFF }, hk)
+
+        disk.full = false
+        r.disconnect(); r.connect(); r.step(1000)
+        assertTrue(offered(r)); assertEquals(done, r.command(Opcode.PING))
+        // The same after a restart.
+        val sent = r.ground.frames.mapNotNull { f -> f.iv?.let { f.vc to it } }
+        val again = connected(LinkRig(disk, link = noReset()).also { it.ground.lastTc.putAll(r.ground.lastTc); it.ground.vs = r.ground.vs; it.ground.nextId = 9000 })
+        assertTrue(offered(again)); assertEquals(done, again.command(Opcode.PING))
+        val all = sent + again.ground.frames.mapNotNull { f -> f.iv?.let { f.vc to it } }
+        assertEquals(all.size, all.toSet().size, "no number twice")
+    }
+
+    @Test
+    fun safeRunsWithoutANumberLeftForItsAnswer() {
+        val disk = Disk(); val r = connected(LinkRig(disk, link = noReset())); r.command(Opcode.SET_MODE, 1)
+        runOut(r, disk); r.step(60_000) // nobody closes it
+        assertEquals(emptyList(), safe(r)); assertEquals(0, r.core.mode)
+        assertNotNull(r.core.connectionToClose)
+    }
+
+    @Test
+    fun picturesWaitForTheNextConnection() {
+        val disk = Disk(); val pictures = MemoryImageStore(); val r = connected(LinkRig(disk, link = noReset(), store = pictures))
+        val id = pictures.save(ByteArray(6_000_000), 0)
+        r.command(Opcode.GET_IMAGE, (id shr 8).toByte(), id.toByte()); val get = r.lastId; disk.full = true
+        var ticks = 0
+        while (r.core.connectionToClose == null) { r.step(50); assertTrue(++ticks < 5000) }
+        r.step(1000)
+        assertEquals(listOf(Stage.ACCEPTED), r.stages(get), "no final answer, so the same command can run again")
+        assertEquals(done, safe(r), "other channels still have numbers")
+        r.disconnect(); r.connect(); r.step(100)
+        assertFalse(offered(r))
+        r.send(r.packet(Opcode.GET_IMAGE, (id shr 8).toByte(), id.toByte(), id = get)); r.step(100)
+        assertEquals(done, r.answers(r.plain).map { it.stage })
+    }
+
+    @Test
+    fun theSimulatorKeepsTheConnectionWithoutNumbers() {
+        val disk = Disk(); val r = connected(LinkRig(disk)); disk.full = true
+        r.core.setAttitudePeriodMs(100); r.step(500_000)
+        assertNull(r.core.connectionToClose); assertTrue(r.ground.frames.takeLast(5).all { it.vc == 7 })
+        disk.full = false; assertEquals(done, r.command(Opcode.PING))
+    }
+
+    @Test
+    fun reconnectsUseFewNumbers() {
+        val disk = Disk(); val r = connected(LinkRig(disk, link = noReset()))
+        fun reserved() = Regex("\"iv\":\\{([^}]*)}").find(disk.map.getValue("link.0a1.sdls.state"))!!.groupValues[1].split(',').sumOf { it.substringAfter(':').toDouble().toLong() }
+        val first = reserved(); val sent = r.ground.frames.size; disk.writes.clear()
+        repeat(100) { r.disconnect(); r.connect(); r.step(200); assertTrue(offered(r)) }
+        assertTrue(reserved() - first <= r.ground.frames.size - sent + 100, "${reserved() - first} numbers for ${r.ground.frames.size - sent} frames")
+        assertTrue(r.ground.frames.last { it.vc == 0 }.iv!! <= r.ground.frames.size)
+        assertTrue(disk.linkWrites() <= 500, "${disk.linkWrites()} writes")
+    }
+
+    @Test
     fun countsAreNotStoredWithoutTheLinkState() {
         val disk = Disk(); var refuse = true
         val kv = object : KeyValueStore by disk { override fun putString(key: String, value: String) { if (refuse && key.endsWith("sdls.state")) throw java.io.IOException("full"); disk.putString(key, value) } }

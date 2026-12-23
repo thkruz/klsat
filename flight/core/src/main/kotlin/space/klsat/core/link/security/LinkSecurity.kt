@@ -284,6 +284,25 @@ class LinkSecurity(
             .maxByOrNull { it.startOrder }
     }
 
+    /** Whether an association serves [vcid], whatever its numbers. */
+    internal fun hasSender(vcid: Int) = sender(vcid) != null
+
+    /**
+     * Stores numbers for the next [frames] frames on each of [vcids], with a write even when enough are stored already.
+     * Counted from the last number used, so doing it again without frames between takes no more of them.
+     */
+    internal fun reserveNow(vcids: List<Int>, frames: Int): Boolean {
+        val before = ivBounds.toMap()
+        for (sa in vcids.mapNotNull(::sender)) {
+            val key = keys[sa.keyId!!]!!
+            val bound = maxOf(sa.sequence, lastIv(key)) + frames + TM_SAVE_AHEAD
+            ivBounds[key.fingerprint] = maxOf(bound, ivBounds[key.fingerprint] ?: 0L)
+        }
+        if (save()) return true
+        ivBounds.clear(); ivBounds.putAll(before)
+        return false
+    }
+
     /** Whether the next [frames] frames on [vcid] can be protected, with their numbers covered by what is on disk. */
     fun canSend(vcid: Int, frames: Int = 1): Boolean {
         val sa = sender(vcid) ?: return false

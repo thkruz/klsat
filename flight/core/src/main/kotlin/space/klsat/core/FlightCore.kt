@@ -141,6 +141,8 @@ class FlightCore(
     @Volatile private var framesOn = false
     /** The ground of this connection answered the hello. */
     @Volatile private var answered = false
+    /** See [connectionToClose]. */
+    private var closing = false
     /** Why the last hello did not offer the space link. */
     @Volatile private var linkWithheld = spaceLink?.withheld()
     /** For the status display of a host, which must not wait for the core. */
@@ -172,8 +174,13 @@ class FlightCore(
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
     /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
     @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear(); stopFrames() } }
-    private fun stopFrames() { frames?.close(); framesOn = false; answered = false }
+    private fun stopFrames() { frames?.close(); framesOn = false; answered = false; closing = false }
 
+    /**
+     * The connection that the link layer must close, by its token, or null. The numbers of the space link run out and cannot
+     * be stored, and only a new hello can go back to plain packets. Asked for after each tick.
+     */
+    val connectionToClose: Any? @Synchronized get() = linkToken.takeIf { closing }
     @Synchronized fun takeInstruction(): ContactInstruction? = instruction.also { instruction = null }
 
     @Synchronized fun sendContactRequest() =
@@ -395,12 +402,16 @@ class FlightCore(
         while (attPeriodMs > 0 && now >= nextAtt) { emitAttitude(now, now - nextAtt); nextAtt += attPeriodMs }
         if (nextGps < 0 || now - nextGps > 5 * GPS_PERIOD_MS) nextGps = now
         while (now >= nextGps) { emitGps(now - nextGps); nextGps += GPS_PERIOD_MS }
-        frames?.endOfTick()
+        frames?.let {
+            it.endOfTick()
+            if (it.runningOut && !closing) { closing = true; log("space link: numbers run out and cannot be stored, the connection has to close") }
+        }
     }
 
     /** Recorded frames stay in the recorder while the space link cannot carry them. */
     private fun canPlayBack(): Boolean {
         val can = frames?.ready(SpaceLink.PLAYBACK) != false
+        if (frames?.runningOut == true) return false // the next connection gets them
         if (!can && !playbackHeld) log("recorder playback failed: no working security association on virtual channel ${SpaceLink.PLAYBACK}, the frames are kept")
         playbackHeld = !can
         return can
@@ -902,7 +913,9 @@ class FlightCore(
         while (true) {
             val t = transfers.firstOrNull() ?: return
             if (!linkUp()) { transfers.removeFirst(); reject(t.commandId, Reason.NO_CONTACT); continue }
-            if (frames?.ready(SpaceLink.IMAGES) == false) { transfers.removeFirst(); reject(t.commandId, Reason.HARDWARE_FAILURE); continue }
+            val ready = frames?.ready(SpaceLink.IMAGES) != false
+            if (frames?.runningOut == true) return // ends with the connection, without a final answer
+            if (!ready) { transfers.removeFirst(); reject(t.commandId, Reason.HARDWARE_FAILURE); continue }
             val paced = config.radio != null && linkMode == LinkMode.MISSION
             while (t.next < t.wanted.size) {
                 if ((paced && transmitterFreeAt > now) || left-- == 0) return
