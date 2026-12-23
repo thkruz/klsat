@@ -16,6 +16,7 @@ object Apid {
     const val VERIFICATION = 9
     const val GPS = 10
     const val CRAFT_STATUS = 11
+    const val SECURITY_REPLY = 12
 }
 
 object Opcode {
@@ -170,6 +171,14 @@ sealed class Packet {
         override fun toString() = "Command(id=$commandId, op=$opcode, args=${args.size}B)"
     }
 
+    /** A reply of the link security procedures. Only sent inside frames. */
+    class SecurityReply(override val utcMs: Long, val playback: Boolean, val pdu: ByteArray) : Packet() {
+        override val apid get() = Apid.SECURITY_REPLY
+        override fun equals(other: Any?) = other is SecurityReply && utcMs == other.utcMs && playback == other.playback && pdu.contentEquals(other.pdu)
+        override fun hashCode() = pdu.contentHashCode()
+        override fun toString() = "SecurityReply(${pdu.size}B)"
+    }
+
     class ImageChunk(
         override val utcMs: Long, val playback: Boolean,
         val imageId: Int, val chunkIndex: Int, val chunkCount: Int, val totalLength: Long, val crc32: Long,
@@ -292,6 +301,9 @@ object PacketCodec {
                 o.putShort(packet.imageId.toShort()); o.putShort(packet.chunkIndex.toShort()); o.putShort(packet.chunkCount.toShort())
                 o.putInt(packet.totalLength.toInt()); o.putInt(packet.crc32.toInt()); o.put(packet.data)
             }
+            is Packet.SecurityReply -> ByteBuffer.allocate(TM_SECONDARY + packet.pdu.size).order(ByteOrder.BIG_ENDIAN).also { o ->
+                o.putLong(packet.utcMs); o.put(flags(packet.playback)); o.put(packet.pdu)
+            }
             is Packet.Verification -> ByteBuffer.allocate(TM_SECONDARY + 6 + packet.payload.size).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 o.putInt(packet.commandId.toInt()); o.put(packet.stage.toByte()); o.put(packet.reason.toByte()); o.put(packet.payload)
@@ -382,6 +394,11 @@ object PacketCodec {
                 val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
                 val id = u32(bb); val stage = u8(bb); val reason = u8(bb)
                 Packet.Verification(utc, pb, id, stage, reason, ByteArray(bb.remaining()).also { bb.get(it) })
+            }
+            Apid.SECURITY_REPLY -> {
+                need(TM_SECONDARY + 3)
+                val utc = bb.long; val pb = bb.get().toInt() and 1 != 0
+                Packet.SecurityReply(utc, pb, ByteArray(bb.remaining()).also { bb.get(it) })
             }
             else -> throw PacketException("unknown APID $apid")
         }

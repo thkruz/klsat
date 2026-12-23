@@ -86,6 +86,7 @@ class CodecTest {
         if (f == null) { println("fixtures.json absent, skipped"); return }
         val arr = Json.parse(f.readText()) as List<*>
         assertTrue(arr.isNotEmpty())
+        var replies = 0
         for (e in arr) {
             val m = e as Map<*, *>
             val name = m["name"] as String
@@ -95,7 +96,14 @@ class CodecTest {
             } else {
                 val d = PacketCodec.decode(bytes)
                 assertEquals(hex(bytes), hex(PacketCodec.encode(d.packet, d.sequence)), name)
+                val say = m["decoded"] as? Map<*, *>
+                if (say?.get("kind") == "linkSecurityReply") {
+                    val p = d.packet as Packet.SecurityReply; replies++
+                    assertEquals(say["pduHex"], hex(p.pdu), name); assertEquals(say["playback"], p.playback, name)
+                    assertEquals((say["utcMs"] as Number).toLong(), p.utcMs, name); assertEquals((say["seq"] as Number).toInt(), d.sequence, name)
+                }
             }
         }
+        assertTrue(replies > 0, "a link security reply")
     }
 }

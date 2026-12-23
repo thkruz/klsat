@@ -1,0 +1,1620 @@
+{
+ "format": "klgs-link-security-vectors",
+ "version": 1,
+ "note": "All keys are made for tests. Octets are hex, numbers of SAs are decimal strings. \"own code\" means that no independent source gives the value.",
+ "cmac": [
+  {
+   "name": "cmac-subkeys",
+   "source": "published: NIST SP 800-38B AES-256 examples, subkey generation",
+   "key": "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+   "k1": "cad1ed03299eedac2e9a99808621502f",
+   "k2": "95a3da06533ddb585d3533010c42a0d9"
+  },
+  {
+   "name": "cmac-nist-0",
+   "source": "published: NIST SP 800-38B AES-256 examples, message of 0 octets",
+   "key": "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+   "message": "",
+   "mac": "028962f61b7bf89efc6b551f4667d983"
+  },
+  {
+   "name": "cmac-nist-16",
+   "source": "published: NIST SP 800-38B AES-256 examples, message of 16 octets",
+   "key": "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+   "message": "6bc1bee22e409f96e93d7e117393172a",
+   "mac": "28a7023f452e8f82bd4bf28d8c37c35c"
+  },
+  {
+   "name": "cmac-nist-40",
+   "source": "published: NIST SP 800-38B AES-256 examples, message of 40 octets",
+   "key": "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+   "message": "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411",
+   "mac": "aaf3d8f1de5640c232f5b169b9c911e6"
+  },
+  {
+   "name": "cmac-nist-64",
+   "source": "published: NIST SP 800-38B AES-256 examples, message of 64 octets",
+   "key": "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+   "message": "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+   "mac": "e1992190549f6ed5696a2c056c315410"
+  },
+  {
+   "name": "cmac-own-1",
+   "source": "own code",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "message": "47",
+   "mac": "49b04a7f71343bbdc06fea7d8e1f2f0c"
+  },
+  {
+   "name": "cmac-own-15",
+   "source": "own code",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "message": "dc3a2293e100ec2f7289a3b7c5c507",
+   "mac": "0fcbd08a416195245a960ff2a3e8666a"
+  },
+  {
+   "name": "cmac-own-17",
+   "source": "own code",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "message": "ae544a143810c4be9bba24790dead43c36",
+   "mac": "d7311df1fa281ea994c6e311ddeefb42"
+  },
+  {
+   "name": "cmac-own-255",
+   "source": "own code",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "message": "ab3559e7f4416ddee09671d6b8368470c22a2a1bbcb3a32d3a852e470f0a2b41b0b51d7200ab51e3299c3f342db43bb2ff4d39095b951bfe18ba7dbe3d32619547c1908469cc9f7acc5c2e5902c79697da32dd53b9fc8b3db32db37a3846461b7c984d75da72257f4469601315a9abde296e77257178211b91244dd1ef55944b700a4bb2b65cd560b9f86d70767db3c3eac5a04938a0539d5458c569c7cb4c9e990cb25b2de9c563f9be7557563cf8e1127231f3d767c8d0445e64e2fb1c2b3ffb53271cc3048e8554b09fc02685b4a53f70efba7f01f5207bdf15d05cd9713b8f0dedc5fcd132f6da90a1451c63ff2157c6eaeac4b6e727c841f1e6a8d2b4",
+   "mac": "199816d208e53900188f12a7abb0011d"
+  }
+ ],
+ "gcm": [
+  {
+   "name": "gcm-test-case-13",
+   "source": "published: GCM specification submitted to NIST (McGrew and Viega), appendix B test case 13",
+   "key": "0000000000000000000000000000000000000000000000000000000000000000",
+   "iv": "000000000000000000000000",
+   "aad": "",
+   "plaintext": "",
+   "ciphertext": "",
+   "mac": "530f8afbc74536b9a963b4f1c4cb738b"
+  },
+  {
+   "name": "gcm-test-case-14",
+   "source": "published: GCM specification submitted to NIST (McGrew and Viega), appendix B test case 14",
+   "key": "0000000000000000000000000000000000000000000000000000000000000000",
+   "iv": "000000000000000000000000",
+   "aad": "",
+   "plaintext": "00000000000000000000000000000000",
+   "ciphertext": "cea7403d4d606b6e074ec5d3baf39d18",
+   "mac": "d0d1c8a799996bf0265b98b5d48ab919"
+  },
+  {
+   "name": "gcm-test-case-16",
+   "source": "published: GCM specification submitted to NIST (McGrew and Viega), appendix B test case 16",
+   "key": "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+   "iv": "cafebabefacedbaddecaf888",
+   "aad": "feedfacedeadbeeffeedfacedeadbeefabaddad2",
+   "plaintext": "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39",
+   "ciphertext": "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662",
+   "mac": "76fc6ece0f4e1768cddf8853bb2d551b"
+  }
+ ],
+ "tcApply": [
+  {
+   "name": "tc-apply-first-frame",
+   "source": "own code, layout and mask of 355.0 annex E2 and section 4.2.2.6.2",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "0",
+   "primaryHeader": "20a1003307",
+   "segmentHeader": "c0",
+   "data": "85afc7a7883c4f3ebc932f2d43a0fd1fb54e8afdf857c219",
+   "maskedHeader": "0000000000c0000900000001",
+   "securityHeader": "000900000001",
+   "protectedData": "85afc7a7883c4f3ebc932f2d43a0fd1fb54e8afdf857c219",
+   "securityTrailer": "9fbe0e93946c9c797d44478e88ca9eb5"
+  },
+  {
+   "name": "tc-apply-one-octet",
+   "source": "own code, layout and mask of 355.0 annex E2 and section 4.2.2.6.2",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "255",
+   "primaryHeader": "20a1001c07",
+   "segmentHeader": "40",
+   "data": "47",
+   "maskedHeader": "000000000040000900000100",
+   "securityHeader": "000900000100",
+   "protectedData": "47",
+   "securityTrailer": "3ba16e746160fb703cfe9601ecfa2f49"
+  },
+  {
+   "name": "tc-apply-large-number",
+   "source": "own code, layout and mask of 355.0 annex E2 and section 4.2.2.6.2",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "4294967293",
+   "primaryHeader": "20a100e307",
+   "segmentHeader": "c0",
+   "data": "d6875a82250626c7c1e9d6382c824db43d95dda9750ecb1615d1e89d3d7512b37adb04bc125e623128acf272ff44ccc3a93457add90a3cde18886c1731e32ef3a6675fa5268ab83013797ed226b0d101f13d181bc42ca4499aec91e6e40e600061964c405c5c3f1c634e8ebdfcd64d7e43b7f089053642a7188b39b6d607f92cde31397b3d6f3537a9d86567887ebf3e7efe9a256529aedffe4bfd0efd3d0471bf7e6f8c74ce560be16a304041dd9686c91dc0845e3d687f5fc5891b35e2f1dba945ea516dc68577",
+   "maskedHeader": "0000000000c00009fffffffe",
+   "securityHeader": "0009fffffffe",
+   "protectedData": "d6875a82250626c7c1e9d6382c824db43d95dda9750ecb1615d1e89d3d7512b37adb04bc125e623128acf272ff44ccc3a93457add90a3cde18886c1731e32ef3a6675fa5268ab83013797ed226b0d101f13d181bc42ca4499aec91e6e40e600061964c405c5c3f1c634e8ebdfcd64d7e43b7f089053642a7188b39b6d607f92cde31397b3d6f3537a9d86567887ebf3e7efe9a256529aedffe4bfd0efd3d0471bf7e6f8c74ce560be16a304041dd9686c91dc0845e3d687f5fc5891b35e2f1dba945ea516dc68577",
+   "securityTrailer": "db38e659347a1de36a03e9aaded2b78f"
+  },
+  {
+   "name": "tc-apply-no-segment-header",
+   "source": "own code, layout and mask of 355.0 annex E2 and section 4.2.2.6.2",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "5",
+   "primaryHeader": "20a1002b07",
+   "segmentHeader": null,
+   "data": "d0013e6974ccfc1895ddb860fd05302d",
+   "maskedHeader": "0000000000000900000006",
+   "securityHeader": "000900000006",
+   "protectedData": "d0013e6974ccfc1895ddb860fd05302d",
+   "securityTrailer": "06d4955fdf0f856a94c69ca04480d2a7"
+  }
+ ],
+ "tmApply": [
+  {
+   "name": "tm-apply-first-frame",
+   "source": "own code, layout and mask of 355.0 annex E1 and section 4.2.2.6.2",
+   "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+   "spi": 9,
+   "storedCounter": "0",
+   "primaryHeader": "0a1134561800",
+   "segmentHeader": null,
+   "data": "85afc7a7883c4f3ebc932f2d43a0fd1fb54e8afdf857c219",
+   "maskedHeader": "0000000000000009000000000000000000000000",
+   "securityHeader": "0009000000000000000000000001",
+   "protectedData": "f4ec03fc117aa9c44edfa741b7824b74099d850fd191962b",
+   "securityTrailer": "efc59d0faf36f6897ad85e511a56c333"
+  },
+  {
+   "name": "tm-apply-one-octet",
+   "source": "own code, layout and mask of 355.0 annex E1 and section 4.2.2.6.2",
+   "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+   "spi": 9,
+   "storedCounter": "255",
+   "primaryHeader": "0a1134561800",
+   "segmentHeader": null,
+   "data": "47",
+   "maskedHeader": "0000000000000009000000000000000000000000",
+   "securityHeader": "0009000000000000000000000100",
+   "protectedData": "f3",
+   "securityTrailer": "8f302118fca72b514534b94ddebdd93b"
+  },
+  {
+   "name": "tm-apply-large-number",
+   "source": "own code, layout and mask of 355.0 annex E1 and section 4.2.2.6.2",
+   "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+   "spi": 9,
+   "storedCounter": "1099511627775",
+   "primaryHeader": "0a1134561800",
+   "segmentHeader": null,
+   "data": "d6875a82250626c7c1e9d6382c824db43d95dda9750ecb1615d1e89d3d7512b37adb04bc125e623128acf272ff44ccc3a93457add90a3cde18886c1731e32ef3a6675fa5268ab83013797ed226b0d101f13d181bc42ca4499aec91e6e40e600061964c405c5c3f1c634e8ebdfcd64d7e43b7f089053642a7188b39b6d607f92cde31397b3d6f3537a9d86567887ebf3e7efe9a256529aedffe4bfd0efd3d0471bf7e6f8c74ce560be16a304041dd9686c91dc0845e3d687f5fc5891b35e2f1dba945ea516dc68577",
+   "maskedHeader": "0000000000000009000000000000000000000000",
+   "securityHeader": "0009000000000000010000000000",
+   "protectedData": "b2bdb71ac73a1c02a0d4db27040c4dba978c55a1953f50a6a403ee67b68e0559b7db262cb64745f43cb89942848a4636ad0dc29573584fffb4a563639fe39c3415c3d2aac167aecfbfeeb075051eb0fe4ef61916afa22bdcceba1c3f6351d4681f270e69e9436677015a9caaa344489fd12781d5a7e96646d7d1e776eaea7304be2f1b318397b832a0b799eea95592989d1ecbe377ba6c3a1200b0ee8364cbf9efaad068b8a5204e7442614c68636694536737da3b5e609fb6b150243ba62e75894ef2299dba0cf5",
+   "securityTrailer": "cf6b16c7379cc374ccdfde66446de19d"
+  }
+ ],
+ "process": [
+  {
+   "name": "tc-replay-and-window",
+   "source": "355.0 section 4.2.4 (order of checks, window rule); octets from own code",
+   "link": "tc",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "10",
+   "window": 4,
+   "steps": [
+    {
+     "number": "11",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000000b",
+     "protectedData": "01020304",
+     "securityTrailer": "6ffa58505eb933c4f019d1ed77691233",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "11"
+    },
+    {
+     "number": "11",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000000b",
+     "protectedData": "01020304",
+     "securityTrailer": "6ffa58505eb933c4f019d1ed77691233",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "11"
+    },
+    {
+     "number": "10",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000000a",
+     "protectedData": "01020304",
+     "securityTrailer": "289d86d0e194309c68b57a1b857af23f",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "11"
+    },
+    {
+     "number": "13",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000000d",
+     "protectedData": "01020304",
+     "securityTrailer": "e12207dc46771be6d51bbeb1f0fc1f1a",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "13"
+    },
+    {
+     "number": "12",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000000c",
+     "protectedData": "01020304",
+     "securityTrailer": "9444461fec9c58252cca70730e932c4e",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "13"
+    },
+    {
+     "number": "18",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000012",
+     "protectedData": "01020304",
+     "securityTrailer": "ef7811e4eaf4a3c9048d54165952ea06",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "13"
+    },
+    {
+     "number": "17",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000011",
+     "protectedData": "01020304",
+     "securityTrailer": "42d6243d581d53444d8d4f3b594d54c3",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "17"
+    },
+    {
+     "number": "21",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000015",
+     "protectedData": "01020304",
+     "securityTrailer": "31390364528c9c72109a86d510c437cc",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "21"
+    },
+    {
+     "number": "26",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "00090000001a",
+     "protectedData": "01020304",
+     "securityTrailer": "bf11c5ea6f13360150c7898a11698163",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "21"
+    }
+   ]
+  },
+  {
+   "name": "tc-damage-moves-nothing",
+   "source": "355.0 section 4.2.4 (order of checks, window rule); octets from own code",
+   "link": "tc",
+   "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+   "spi": 9,
+   "storedCounter": "0",
+   "window": 1024,
+   "steps": [
+    {
+     "number": "1",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000001",
+     "protectedData": "01020304",
+     "securityTrailer": "e63be20ab833a1c989690ef9d16c8aaf",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "1"
+    },
+    {
+     "number": "2",
+     "damage": "data",
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000002",
+     "protectedData": "00020304",
+     "securityTrailer": "3b238b37dc8964645b1a46477b595a78",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "3",
+     "damage": "MAC",
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000003",
+     "protectedData": "01020304",
+     "securityTrailer": "ee5ec1e4a19ec5901328fe5c042e124f",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "4",
+     "damage": "number",
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000044",
+     "protectedData": "01020304",
+     "securityTrailer": "423de2bb8b12beb05469d2b2e66a4d7f",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "5",
+     "damage": "SPI",
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000b00000005",
+     "protectedData": "01020304",
+     "securityTrailer": "0b951e1c6aa69ac312ce591e8d40f097",
+     "status": "bad-spi",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "6",
+     "damage": "other channel",
+     "primaryHeader": "00a1040000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000006",
+     "protectedData": "01020304",
+     "securityTrailer": "bf0c3c60c14dc2866490bfc20d3f432d",
+     "status": "bad-spi",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "2",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000002",
+     "protectedData": "01020304",
+     "securityTrailer": "3b238b37dc8964645b1a46477b595a78",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "2"
+    },
+    {
+     "number": "1026",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000402",
+     "protectedData": "01020304",
+     "securityTrailer": "668820b9d6b78d4f5cbd2183eb955924",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "1026"
+    },
+    {
+     "number": "2051",
+     "damage": null,
+     "primaryHeader": "00a1000000",
+     "segmentHeader": "c0",
+     "securityHeader": "000900000803",
+     "protectedData": "01020304",
+     "securityTrailer": "7823c2b08522978d757c00f83340ef13",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "1026"
+    }
+   ]
+  },
+  {
+   "name": "tm-replay-and-window",
+   "source": "355.0 section 4.2.4 (order of checks, window rule); octets from own code",
+   "link": "tm",
+   "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+   "spi": 9,
+   "storedCounter": "0",
+   "window": 1048576,
+   "steps": [
+    {
+     "number": "1",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000000001",
+     "protectedData": "7041c75f",
+     "securityTrailer": "3c8095ba8db4bdfe3e526971e59e09d0",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "1"
+    },
+    {
+     "number": "1",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000000001",
+     "protectedData": "7041c75f",
+     "securityTrailer": "3c8095ba8db4bdfe3e526971e59e09d0",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "1"
+    },
+    {
+     "number": "4097",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000001001",
+     "protectedData": "8f79c1e8",
+     "securityTrailer": "cdbeba3f599e99ff1427d9e7576bba40",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "4097"
+    },
+    {
+     "number": "4096",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000001000",
+     "protectedData": "843373e1",
+     "securityTrailer": "7a9c33f7ae49fc7ddf5d4ff3f16e90e3",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "4097"
+    },
+    {
+     "number": "1052674",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000101002",
+     "protectedData": "13333ec8",
+     "securityTrailer": "8351b6f19398db7d2ba960480f866c19",
+     "status": "bad-sequence",
+     "data": null,
+     "storedAfter": "4097"
+    },
+    {
+     "number": "1052673",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000101001",
+     "protectedData": "a46fa854",
+     "securityTrailer": "d551ecf27ca1db333c0d40f5f3bf7a61",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "1052673"
+    }
+   ]
+  },
+  {
+   "name": "tm-damage-moves-nothing",
+   "source": "355.0 section 4.2.4 (order of checks, window rule); octets from own code",
+   "link": "tm",
+   "key": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+   "spi": 9,
+   "storedCounter": "7",
+   "window": 16,
+   "steps": [
+    {
+     "number": "8",
+     "damage": "data",
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000000008",
+     "protectedData": "4c0fbfa9",
+     "securityTrailer": "7569a90a0416eeea6b5bc547a09717f4",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "7"
+    },
+    {
+     "number": "9",
+     "damage": "MAC",
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000000009",
+     "protectedData": "1787b1f5",
+     "securityTrailer": "d60daeb97df8e1b11864ba5c56dd310f",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "7"
+    },
+    {
+     "number": "10",
+     "damage": "number",
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "000900000000000000000000004a",
+     "protectedData": "b8e2665c",
+     "securityTrailer": "57bb31c0cc9f1b73617fadd61568516c",
+     "status": "bad-mac",
+     "data": null,
+     "storedAfter": "7"
+    },
+    {
+     "number": "11",
+     "damage": "SPI",
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "000b00000000000000000000000b",
+     "protectedData": "9bbcf4e5",
+     "securityTrailer": "3caaa44f7ac37f706c7a7de95d7fa547",
+     "status": "bad-spi",
+     "data": null,
+     "storedAfter": "7"
+    },
+    {
+     "number": "12",
+     "damage": "other channel",
+     "primaryHeader": "0a1300001800",
+     "segmentHeader": null,
+     "securityHeader": "000900000000000000000000000c",
+     "protectedData": "9e7487c8",
+     "securityTrailer": "2faffd68a89f7fe31dc9cbac3e575879",
+     "status": "bad-spi",
+     "data": null,
+     "storedAfter": "7"
+    },
+    {
+     "number": "8",
+     "damage": null,
+     "primaryHeader": "0a1100001800",
+     "segmentHeader": null,
+     "securityHeader": "0009000000000000000000000008",
+     "protectedData": "4d0fbfa9",
+     "securityTrailer": "7569a90a0416eeea6b5bc547a09717f4",
+     "status": "ok",
+     "data": "01020304",
+     "storedAfter": "8"
+    }
+   ]
+  }
+ ],
+ "ep": [
+  {
+   "name": "activate-keys",
+   "source": "355.1 annex D4.3.2 layout; octets from own code",
+   "fields": {
+    "kind": "activate-keys",
+    "keyIds": [
+     140,
+     141
+    ]
+   },
+   "pdu": "020020008c008d"
+  },
+  {
+   "name": "deactivate-keys",
+   "source": "355.1 annex D4.3.3 layout; octets from own code",
+   "fields": {
+    "kind": "deactivate-keys",
+    "keyIds": [
+     128
+    ]
+   },
+   "pdu": "0300100080"
+  },
+  {
+   "name": "verify-keys",
+   "source": "355.1 annex D4.3.4 layout; octets from own code",
+   "fields": {
+    "kind": "verify-keys",
+    "keys": [
+     {
+      "keyId": 140,
+      "challenge": "11dc9188e6c0eb417eb2b9861cc46eeb"
+     }
+    ]
+   },
+   "pdu": "040090008c11dc9188e6c0eb417eb2b9861cc46eeb"
+  },
+  {
+   "name": "destroy-keys",
+   "source": "355.1 section 5.4 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "destroy-keys",
+    "keyIds": [
+     128
+    ]
+   },
+   "pdu": "0600100080"
+  },
+  {
+   "name": "key-inventory",
+   "source": "355.1 section 5.4 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "key-inventory",
+    "first": 0,
+    "last": 255
+   },
+   "pdu": "070020000000ff"
+  },
+  {
+   "name": "key-inventory-reply",
+   "source": "355.1 section 5.4 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "key-inventory-reply",
+    "keys": [
+     {
+      "keyId": 1,
+      "state": "active"
+     },
+     {
+      "keyId": 128,
+      "state": "destroyed"
+     },
+     {
+      "keyId": 140,
+      "state": "pre-active"
+     },
+     {
+      "keyId": 141,
+      "state": "deactivated"
+     }
+    ]
+   },
+   "pdu": "8700700004000101008003008c00008d02"
+  },
+  {
+   "name": "create-sa-tc",
+   "source": "355.1 section 5.5.1.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "create-sa",
+    "link": "tc",
+    "spi": 21,
+    "counter": "0",
+    "window": 1024
+   },
+   "pdu": "1101000015401010000001020c0000fc0000ffffffffffffff04000000000400000400"
+  },
+  {
+   "name": "create-sa-tm",
+   "source": "355.1 section 5.5.1.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "create-sa",
+    "link": "tm",
+    "spi": 22,
+    "counter": "0",
+    "window": 1048576
+   },
+   "pdu": "2101880016cc001001010c000000000000000000000000010114000e00000000ffff000000000000000000000000000400100000"
+  },
+  {
+   "name": "rekey-sa-tc",
+   "source": "355.1 annex D5.4 layout; octets from own code",
+   "fields": {
+    "kind": "rekey-sa",
+    "link": "tc",
+    "spi": 11,
+    "keyId": 140,
+    "counter": "16909060"
+   },
+   "pdu": "160080000b008c000000000000000001020304"
+  },
+  {
+   "name": "rekey-sa-tm",
+   "source": "355.1 annex D5.4 layout; octets from own code",
+   "fields": {
+    "kind": "rekey-sa",
+    "link": "tm",
+    "spi": 22,
+    "keyId": 141,
+    "counter": "72623859790382856"
+   },
+   "pdu": "2600800016008d000000000102030405060708"
+  },
+  {
+   "name": "start-sa-tc",
+   "source": "355.1 annex D5.2 layout; octets from own code",
+   "fields": {
+    "kind": "start-sa",
+    "link": "tc",
+    "spi": 11,
+    "channels": [
+     {
+      "link": "tc",
+      "scid": 161,
+      "vcid": 0,
+      "mapId": 0
+     },
+     {
+      "link": "tc",
+      "scid": 161,
+      "vcid": 0,
+      "mapId": 1
+     }
+    ]
+   },
+   "pdu": "1b0050000b000a1000000a1001"
+  },
+  {
+   "name": "start-sa-tm",
+   "source": "355.1 annex D5.2 layout; octets from own code",
+   "fields": {
+    "kind": "start-sa",
+    "link": "tm",
+    "spi": 22,
+    "channels": [
+     {
+      "link": "tm",
+      "scid": 161,
+      "vcid": 2
+     }
+    ]
+   },
+   "pdu": "2b00300016000a1080"
+  },
+  {
+   "name": "stop-sa",
+   "source": "355.1 annex D5.3 layout; octets from own code",
+   "fields": {
+    "kind": "stop-sa",
+    "link": "tc",
+    "spi": 1
+   },
+   "pdu": "1e00100001"
+  },
+  {
+   "name": "expire-sa",
+   "source": "355.1 annex D5.5 layout; octets from own code",
+   "fields": {
+    "kind": "expire-sa",
+    "link": "tm",
+    "spi": 17
+   },
+   "pdu": "2900100011"
+  },
+  {
+   "name": "delete-sa",
+   "source": "355.1 section 5.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "delete-sa",
+    "link": "tc",
+    "spi": 21
+   },
+   "pdu": "1400100015"
+  },
+  {
+   "name": "set-arsn",
+   "source": "355.1 annex D5.6 layout; octets from own code",
+   "fields": {
+    "kind": "set-arsn",
+    "link": "tc",
+    "spi": 1,
+    "counter": "500"
+   },
+   "pdu": "1a007000010000000000000000000001f4"
+  },
+  {
+   "name": "set-arsn-window",
+   "source": "355.1 section 5.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "set-arsn-window",
+    "link": "tc",
+    "spi": 1,
+    "window": 2048
+   },
+   "pdu": "150030000100000800"
+  },
+  {
+   "name": "sa-status",
+   "source": "355.1 section 5.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "sa-status",
+    "link": "tc",
+    "spi": 11
+   },
+   "pdu": "1f0010000b"
+  },
+  {
+   "name": "sa-status-reply",
+   "source": "355.1 section 5.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "sa-status-reply",
+    "link": "tc",
+    "spi": 11,
+    "status": 11
+   },
+   "pdu": "9f0018000b0b"
+  },
+  {
+   "name": "read-arsn",
+   "source": "355.1 annex D5.7 layout; octets from own code",
+   "fields": {
+    "kind": "read-arsn",
+    "link": "tc",
+    "spi": 1
+   },
+   "pdu": "1000100001"
+  },
+  {
+   "name": "read-arsn-reply-tc",
+   "source": "355.1 annex D5.7 layout; octets from own code",
+   "fields": {
+    "kind": "read-arsn-reply",
+    "link": "tc",
+    "spi": 1,
+    "counter": "500"
+   },
+   "pdu": "9000300001000001f4"
+  },
+  {
+   "name": "read-arsn-reply-tm",
+   "source": "355.1 annex D5.7 layout; octets from own code",
+   "fields": {
+    "kind": "read-arsn-reply",
+    "link": "tm",
+    "spi": 17,
+    "counter": "500"
+   },
+   "pdu": "a0007000110000000000000000000001f4"
+  },
+  {
+   "name": "ping",
+   "source": "355.1 annex D6.2.1 layout; octets from own code",
+   "fields": {
+    "kind": "ping"
+   },
+   "pdu": "310000"
+  },
+  {
+   "name": "ping-reply",
+   "source": "355.1 annex D6.2.1 layout; octets from own code",
+   "fields": {
+    "kind": "ping-reply"
+   },
+   "pdu": "b10000"
+  },
+  {
+   "name": "log-status",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "log-status"
+   },
+   "pdu": "320000"
+  },
+  {
+   "name": "log-status-reply",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "log-status-reply",
+    "events": 2,
+    "space": 62
+   },
+   "pdu": "b200200002003e"
+  },
+  {
+   "name": "dump-log",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "dump-log"
+   },
+   "pdu": "330000"
+  },
+  {
+   "name": "dump-log-reply",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "dump-log-reply",
+    "events": [
+     {
+      "tag": 2,
+      "spi": 1,
+      "number": 10
+     },
+     {
+      "tag": 4,
+      "spi": 0,
+      "number": 49
+     }
+    ]
+   },
+   "pdu": "b3009002003000010000000a040030000000000031"
+  },
+  {
+   "name": "erase-log",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "erase-log"
+   },
+   "pdu": "340000"
+  },
+  {
+   "name": "erase-log-reply",
+   "source": "355.1 section 5.6 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "erase-log-reply",
+    "events": 0,
+    "space": 64
+   },
+   "pdu": "b4002000000040"
+  },
+  {
+   "name": "self-test",
+   "source": "355.1 section 5.6.1.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "self-test"
+   },
+   "pdu": "350000"
+  },
+  {
+   "name": "self-test-reply",
+   "source": "355.1 section 5.6.1.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "self-test-reply",
+    "ok": true
+   },
+   "pdu": "b5000800"
+  },
+  {
+   "name": "self-test-reply-failed",
+   "source": "355.1 section 5.6.1.5 layout with own field sizes; octets from own code",
+   "fields": {
+    "kind": "self-test-reply",
+    "ok": false
+   },
+   "pdu": "b5000880"
+  },
+  {
+   "name": "reset-alarm",
+   "source": "355.1 annex D6.2.2 layout; octets from own code",
+   "fields": {
+    "kind": "reset-alarm"
+   },
+   "pdu": "370000"
+  }
+ ],
+ "epSequence": [
+  {
+   "name": "ep-key-changeover",
+   "source": "355.1 sections 3.2 and 3.3 for the order and states, annex D for the layouts; octets from own code",
+   "masterKey": {
+    "id": 1,
+    "hex": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f"
+   },
+   "sessionKey": {
+    "id": 128,
+    "hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+   },
+   "note": "The IV in the reply to \"verify\" is random. Its first bit is 1 by a rule of this package.",
+   "steps": [
+    {
+     "name": "otar",
+     "command": "010310000104da1bfbbd20dff3d0b7108666168da8abf63df574011594b4b5c97755e8b7060d42df38c74dcfd5af435476b62a9937d3a61ae8c3f2246a928b9bc6d3b5b3372ca347e4b559cc7a2084188cd918be40b043b1a3b59e73919f3cc92b76d2aa36",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "pre-active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "unkeyed",
+       "channels": [],
+       "keyId": null,
+       "counter": "0",
+       "window": 1024,
+       "status": 1
+      }
+     ]
+    },
+    {
+     "name": "activate",
+     "command": "020010008c",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "unkeyed",
+       "channels": [],
+       "keyId": null,
+       "counter": "0",
+       "window": 1024,
+       "status": 1
+      }
+     ]
+    },
+    {
+     "name": "verify",
+     "command": "040090008ce9260cc0b46048acc9c8190b3130554a",
+     "reply": "840170008c890c0e27c268597c8235c58911f6f13cb6e59c36c11798acd4f9ef253fab97a2d30a327d28d86990052ed6b2",
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "unkeyed",
+       "channels": [],
+       "keyId": null,
+       "counter": "0",
+       "window": 1024,
+       "status": 1
+      }
+     ]
+    },
+    {
+     "name": "rekey standby",
+     "command": "160080000b008c000000000000000000000000",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "keyed",
+       "channels": [],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 6
+      }
+     ]
+    },
+    {
+     "name": "start standby",
+     "command": "1b0030000b000a1000",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 11
+      }
+     ]
+    },
+    {
+     "name": "confirm",
+     "command": "1f0010000b",
+     "reply": "9f0018000b0b",
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 3
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 11
+      }
+     ]
+    },
+    {
+     "name": "stop old",
+     "command": "1e00100001",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "keyed",
+       "channels": [],
+       "keyId": 128,
+       "counter": "0",
+       "window": 1024,
+       "status": 14
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 11
+      }
+     ]
+    },
+    {
+     "name": "expire old",
+     "command": "1900100001",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "active"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "unkeyed",
+       "channels": [],
+       "keyId": null,
+       "counter": "0",
+       "window": 1024,
+       "status": 9
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 11
+      }
+     ]
+    },
+    {
+     "name": "deactivate old key",
+     "command": "0300100080",
+     "reply": null,
+     "keys": [
+      {
+       "id": 1,
+       "state": "active"
+      },
+      {
+       "id": 128,
+       "state": "deactivated"
+      },
+      {
+       "id": 140,
+       "state": "active"
+      },
+      {
+       "id": 141,
+       "state": "pre-active"
+      }
+     ],
+     "sas": [
+      {
+       "spi": 1,
+       "link": "tc",
+       "state": "unkeyed",
+       "channels": [],
+       "keyId": null,
+       "counter": "0",
+       "window": 1024,
+       "status": 9
+      },
+      {
+       "spi": 11,
+       "link": "tc",
+       "state": "operational",
+       "channels": [
+        {
+         "link": "tc",
+         "scid": 161,
+         "vcid": 0,
+         "mapId": 0
+        }
+       ],
+       "keyId": 140,
+       "counter": "0",
+       "window": 1024,
+       "status": 11
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "fsr": [
+  {
+   "name": "fsr-good",
+   "source": "355.1 section 4.2.2, bits laid out by hand in the test",
+   "report": {
+    "alarm": false,
+    "badSequence": false,
+    "badMac": false,
+    "badSa": false,
+    "lastSpi": 1,
+    "lastSequence": 42
+   },
+   "ocf": "c000012a"
+  },
+  {
+   "name": "fsr-alarm-kept",
+   "source": "355.1 section 4.2.2, bits laid out by hand in the test",
+   "report": {
+    "alarm": true,
+    "badSequence": false,
+    "badMac": false,
+    "badSa": false,
+    "lastSpi": 1,
+    "lastSequence": 42
+   },
+   "ocf": "c800012a"
+  },
+  {
+   "name": "fsr-bad-sequence",
+   "source": "355.1 section 4.2.2, bits laid out by hand in the test",
+   "report": {
+    "alarm": true,
+    "badSequence": true,
+    "badMac": false,
+    "badSa": false,
+    "lastSpi": 1,
+    "lastSequence": 42
+   },
+   "ocf": "cc00012a"
+  },
+  {
+   "name": "fsr-bad-mac",
+   "source": "355.1 section 4.2.2, bits laid out by hand in the test",
+   "report": {
+    "alarm": true,
+    "badSequence": false,
+    "badMac": true,
+    "badSa": false,
+    "lastSpi": 1,
+    "lastSequence": 42
+   },
+   "ocf": "ca00012a"
+  },
+  {
+   "name": "fsr-bad-sa",
+   "source": "355.1 section 4.2.2, bits laid out by hand in the test",
+   "report": {
+    "alarm": true,
+    "badSequence": false,
+    "badMac": false,
+    "badSa": true,
+    "lastSpi": 65534,
+    "lastSequence": 255
+   },
+   "ocf": "c9fffeff"
+  }
+ ],
+ "trainingKeys": [
+  {
+   "name": "training-keys-a1-1",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 1,
+   "key": "1741499b4068cc411c1d1aaa4ccf38dd26ffd07cadbc1d74ecf0e913136a6827"
+  },
+  {
+   "name": "training-keys-a1-128",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 128,
+   "key": "da79152d83d39d52211eb560781e426f20c3f4475451e6d7e3827a766516a994"
+  },
+  {
+   "name": "training-keys-a1-133",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 133,
+   "key": "11ba5feb61914cf52c24dc01daf3a1ab8829754d9cfde7de67563be9cee29ac8"
+  },
+  {
+   "name": "training-keys-a2-1",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 1,
+   "key": "a73a405063003a0b9035128b2623b5446598a1efe372596fa69beb7ef2ce9732"
+  },
+  {
+   "name": "training-keys-a2-128",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 128,
+   "key": "443fe44ea653c86869853bd3b15143e2df26f6860d0338731008a3a2ba2548d7"
+  },
+  {
+   "name": "training-keys-a2-133",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 133,
+   "key": "474a184c015bab2daef0b2d2d174a88089dd481d62b03a33c1daa880a4a7e5b1"
+  }
+ ]
+}

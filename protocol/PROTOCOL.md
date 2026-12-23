@@ -9,7 +9,7 @@ IEEE 754 binary32. A float NaN means "no sample".
 The flight target opens one WebSocket to the ground: `ws://<host>:8787/flight?token=<token>`.
 The token is shown by the ground console, expires after 10 minutes and is single-use.
 
-- **Binary message** = exactly one space packet.
+- **Binary message** = exactly one space packet, or, when both sides use the space link, one CADU or one CLTU (see Space link).
 - **Text message** = one JSON control object (`hello`, `paired`, `schedule`, `schedule_ack`, `playback_ack`, and the contact handshake below).
 
 ### Control messages
@@ -79,6 +79,12 @@ While the craft sends at its low rate, `sim_state` also holds `"downlinkBitRateB
 the one in the hello. It is sent at once when the rate changes. An older ground ignores it and works out the link for the
 high rate.
 
+Optional `link` object in `capabilities`, sent by a craft that can use the space link:
+
+    "link":{"version":1,"scid":162}
+
+A ground that wants it adds `"link":1` to `paired`. See Space link.
+
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
 
@@ -119,6 +125,7 @@ not matching the actual byte count, unknown APID, and application data shorter t
 | 9 | Verification | TM | on demand |
 | 10 | GPS | TM | 0.2 Hz |
 | 11 | Craft status | TM | 1 Hz |
+| 12 | Link security | TM and TC | on demand, only inside the space link |
 
 ## APID 1 Housekeeping
 
@@ -481,6 +488,172 @@ Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `
 of the whole image), then up to 4096 data bytes. The ground reassembles by imageId, checks
 length and CRC before display, and may reissue GET_IMAGE (new commandId) after an interruption. When some chunks have
 arrived and the craft's hello has the `imageRanges` capability, the ground asks only for the missing ones.
+
+## Space link
+
+Optional. It puts transfer frames, link security and error correction of the CCSDS kind between the packets and the
+WebSocket. Tests compare both sides with the shared cases in `vectors/`; nothing beyond those cases is claimed.
+
+### Agreement
+
+The craft offers it with `capabilities.link`: `version` is 1 and `scid` the spacecraft ID (KLSAT-1 0x0A1, KLSAT-2 0x0A2,
+any other craft 0x0A0). The ground accepts with `"link":1` in `paired`. From then until the connection closes every binary
+message is one CADU (flight to ground) or one CLTU (ground to flight). Each new connection needs its own `paired`. Without
+the offer or the answer, or with another version, everything is as without this section. Protocol version stays 2.
+
+SAFE must always be able to arrive. A craft that does not allow `link_reset`, such as a phone, therefore decides anew for each
+hello. It leaves the offer out, and ignores a `"link":1`, when
+
+- its stored state is damaged or cannot be read, or the numbers belong to other keys,
+- no association for uplink VC 1 works, or
+- it cannot store its numbers. Before each hello it stores those of its first downlink frames, even when earlier ones are
+  left, and offers the link only if that works. They count from the last number used, so a new connection takes no more.
+
+Then all packets are plain, SAFE among them. A write that fails during a connection does not end the link at once: SAFE is
+still carried out. When the stored downlink numbers of a channel run out and no more can be stored, such a craft closes the
+connection itself, with code 1000. It does so while some 250 numbers are left, so that answers, that to SAFE too, still go
+out. Pictures on their way end without a final answer, and recorded frames wait. The craft connects again after its usual
+pause. If it still cannot store numbers, that hello has no offer, and telemetry and answers go on as plain packets. A craft that allows `link_reset` always makes the offer, because the ground can
+repair its state.
+
+### Downlink
+
+- **CADU, 1279 octets:** marker 1ACFFC1D, then five interleaved Reed-Solomon (255,223) codewords, randomized.
+- **TM frame, 1115 octets:** 6-octet header, security header of 14 (SPI 2, IV 12), data, MAC of 16, control word (OCF) of 4,
+  CRC-16. No secondary header. AES-256-GCM; the frame header is authenticated.
+- **Bit rate:** `bitRateBps` counts the bits of transfer frames, 8920 a frame. The coding around them does not count.
+
+| VC | Content |
+|---|---|
+| 0 | Live telemetry, verification, link security replies |
+| 1 | Recorder playback |
+| 2 | Image chunks |
+| 7 | Idle data, without security |
+
+Packets run over from one frame to the next. At the end of each tick, and of an image transfer, an idle packet (APID 2047)
+fills the last frame. While the transmitter is on a frame leaves at least once a second. When it stops, packets that have not
+left are lost. The OCF holds the CLCW of uplink VC 0. On VC 0 it changes between the CLCW and the frame security report,
+the newer one first; if VC 0 has no working security association, the idle frames do this instead.
+
+### Uplink
+
+- **CLTU:** start sequence, BCH (63,56) codeblocks, randomized, tail sequence. One wrong bit in a codeblock is corrected.
+- **TC frame, at most 1024 octets:** 5-octet header, segment header, security header of 6 (SPI 2, sequence number 4), data,
+  MAC of 16, CRC-16. AES-256-CMAC; the data is authenticated, not encrypted.
+
+| VC | MAP | Content |
+|---|---|---|
+| 0 | 0 | Command packets (APID 5), under COP-1 with a window of 20 |
+| 0 | 1 | Link security procedures (APID 12), under COP-1 |
+| 1 | 0 | Command packets without COP-1, Type-BD only: SAFE gets through while VC 0 is locked out |
+
+FARM-1 looks at a frame before security does. A frame that fails security has used up its frame number.
+
+### Security associations
+
+| SPI | Channel | Key |
+|---|---|---|
+| 1, 2, 4 | uplink VC 0 MAP 0, VC 0 MAP 1, VC 1 MAP 0 | 128, 129, 130 |
+| 11, 12, 14 | standby for the same three | none |
+| 17, 18, 19 | downlink VC 0, 1, 2 | 131, 132, 133 |
+| 27, 28, 29 | standby for the same three | none |
+
+Key 1 is the master key for key upload. A sequence number must be above the last one by at most the window, 1024 at first.
+A started downlink association takes its channel over at once.
+
+Without a key file of its own a craft starts with public training keys, which both sides compute for each spacecraft ID:
+
+    key(scid, id) = SHA-256( ASCII "KLGS-PUBLIC-TRAINING-KEY" | scid, 16 bits | id, 16 bits | the 32 octets of key id in the
+                             bundled training key file )
+
+Numbers are big endian; `trainingKeys` in `vectors/security.json` has examples. Anybody can compute these keys, so they protect
+nothing. They only keep craft with different IDs apart: two copies of the same craft still share keys and numbers. Never use
+them, or keys derived from them, for anything real. A key file is used as it is. Its session keys 128 to 133 must be active.
+
+### APID 12 Link security
+
+One procedure PDU in each packet: tag, 16-bit length in bits, data.
+
+- **Procedure (TC):** no secondary header (that flag is 0), unsegmented. Only on uplink VC 0 MAP 1.
+- **Reply (TM):** the usual 9-octet secondary header, then the PDU. Only on downlink VC 0.
+
+A PDU counts only when its frame passed security. A procedure that is refused changes nothing and has no reply. The craft
+refuses these on top of what the procedures themselves ask for:
+
+- a change after which no association for uplink VC 1 would work, and any new number or window for associations 4 and 14 or
+  another one that serves that channel;
+- a key with the octets of any key it has ever held, under any key ID;
+- a downlink number below one already used with the key;
+- a number in the upper half of the range for any association, that is above 2^31 - 1 uplink or 2^61 - 1 downlink;
+- an association other than the two forms above;
+- Key Destruction and Key Inventory, which it does not support.
+
+### Resynchronization (simulator only)
+
+For when one side lost its keys or numbers. It is no transmission: it works out of contact and before `paired`.
+
+    ground -> flight  {"type":"link_reset","keys":{key file},"tcNumbersFrom":{"1":2000,"2":3000,"4":1}}
+    flight -> ground  {"type":"link_reset_ack","ok":true,"tcNumbersFrom":{"1":2000,"2":3000,"4":1,"11":1,"12":1,"14":1}}
+    flight -> ground  {"type":"link_reset_ack","ok":false,"reason":"TM key 131 is not new"}
+
+`keys` is a whole key file. `tcNumbersFrom` is the first number that the ground will use on uplink SPI 1, 2 and 4, each from 1
+to 2^31 - 1. With `ok` true the new state is stored, and `tcNumbersFrom` in the answer holds the first number the craft takes
+on each of the six uplink SPIs. The standby associations are without keys again, and parts of commands that wait for the rest
+are dropped. With `ok` false nothing has changed, and `reason` is a text for people. The ground changes over only on `ok` true
+with a valid number for all six SPIs.
+
+- Keys 131 to 133 must be new to the craft.
+- An uplink key that is new starts with the number asked for, however high the last one was.
+- An uplink key that the craft has had before only goes forward, so the number in the answer can be higher than asked. It is
+  refused when the last number taken with it is 2^31 - 1 or higher.
+- If the stored state was damaged, all session keys must be new. The craft then knows only its first keys as old ones, so it
+  cannot refuse others that it had before. The ground must always send keys it has never used.
+
+A craft that does not allow the reset, such as a phone, answers with `ok` false. One without the link ignores the message.
+
+A craft that lost its state starts again with its first keys and takes any number inside the window, so it cannot tell an old
+frame from a new one. Send `link_reset` before the first command to it.
+
+**A phone** has no `link_reset`. When its state is damaged it does not offer the link, and everything goes as plain packets.
+When its keys or numbers no longer match those of the ground, the phone cannot know that, and still offers the link: the ground
+then has to answer without `link`, which gives plain packets. To use the link again after either fault, clear the app's data
+and the ground's link state for that craft, so that both start with the first keys. Clearing only one of them does not work.
+Clearing the app's data also deletes what else the app has stored.
+
+### What the craft remembers
+
+FARM-1, frame counts, associations, numbers and keys outlive a connection and a restart. Keys, associations and limits are
+stored in one write, and each procedure that changes them is stored before its reply leaves.
+
+- **Uplink numbers** are stored with each frame that passes security. While that fails the craft carries out only SAFE. It
+  rejects other commands with reason 9 and leaves procedures without a reply, until a number can be stored again. A command
+  rejected in this way can still run if the craft restarts and the same frame is sent again, because its number was not kept.
+- **Downlink numbers** are used only when a limit at or above them has been stored, up to 4096 ahead, so after a restart they
+  may jump. The next limit is stored when half of that is used up. If that keeps failing until the rest is used up, the
+  channel stops until it succeeds. A craft without `link_reset` closes the connection before that (see Agreement).
+- **Frame counts** are stored up to 128 ahead. After the end of a connection they go on without a gap; after a crash they jump.
+- **FARM-1** is stored with frames that pass security, and at the end of a connection. Refused frames cause no write.
+
+If the stored numbers belong to other keys than the stored keys, or the stored state is damaged, a craft that allows
+`link_reset` sends only idle frames and refuses every uplink frame until then. Plain packets, SAFE too, work as before on a
+connection without the link. A craft without `link_reset` does not offer the link (see Agreement).
+A stored state that is there but empty, or without the keys and numbers, is damaged and never a new one.
+Damaged frame counts or FARM-1 start from zero.
+
+### Channels without an association
+
+- **Images (VC 2):** GET_IMAGE gets `accepted`, then `rejected` with reason 9.
+- **Recorder (VC 1):** recorded frames stay in the recorder, and the log says so. They go out when the channel works again.
+- **Live (VC 0):** its packets are lost.
+
+A large image goes out in pieces of at most 16 chunks, with other packets between them. The chunks keep their order, and
+`completed` follows the last one.
+
+### What stays plain
+
+- All text messages, `sim_state` among them.
+- Command packets with SET_OVERRIDE, CLEAR_OVERRIDE, SET_GPS or SET_FAULT, and their verification packets. They act on the
+  simulation, so a ground sends them as plain space packets also while the link is in use. Any other plain packet is ignored.
 
 ## Schedule
 

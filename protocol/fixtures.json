@@ -2122,5 +2122,16 @@
    "item": 4,
    "setting": 1
   }
+ },
+ {
+  "name": "link-security-ping-reply",
+  "hex": "080cc066000b000001a28b999d3000b10000",
+  "decoded": {
+   "kind": "linkSecurityReply",
+   "seq": 102,
+   "utcMs": 1797638430000,
+   "playback": false,
+   "pduHex": "b10000"
+  }
  }
 ]

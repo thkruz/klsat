@@ -1,0 +1,120 @@
+{
+  "book": "CCSDS 232.1-B-2 with Cor. 1",
+  "about": "FARM-1. Each case starts with a new FARM-1: S1, V(R) = 0, all flags 0, FARM-B 0. 'cell' is state and event before the step. action and reason are null when the step has no frame. The reason names are own code.",
+  "cases": [
+    { "name": "Open: every event that stays in S1", "source": "232.1-B-2 table 6-1: S1 E11, S1 E1, S1 E3, S1 E4, S1 E9, S1 E10, S1 E6, S1 E7, S1 E8", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "report"}, "cell": "S1 E11", "action": null, "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 1, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 3, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 1, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "invalid-frame"}, "cell": "S1 E9", "action": "discard", "reason": "invalid", "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "buffer-released"}, "cell": "S1 E10", "action": null, "reason": null, "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "BD"}, "cell": "S1 E6", "action": "accept", "reason": null, "after": {"state": 1, "vr": 2, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 2, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 3, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 4, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 3, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "unlock"}}, "cell": "S1 E7", "action": "execute", "reason": null, "after": {"state": 1, "vr": 3, "lockout": false, "wait": false, "retransmit": false, "farmB": 2}},
+      {"in": {"op": "frame", "type": "AD", "ns": 12, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 3, "lockout": false, "wait": false, "retransmit": true, "farmB": 2}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 200}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 200, "lockout": false, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "frame", "type": "BD"}, "cell": "S1 E6", "action": "accept", "reason": null, "after": {"state": 1, "vr": 200, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "report"}, "cell": "S1 E11", "action": null, "reason": null, "after": {"state": 1, "vr": 200, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}}
+    ] },
+    { "name": "Wait: every event, and the release of a buffer", "source": "232.1-B-2 table 6-1: S1 E2, S2 E2, S2 E3, S2 E4, S2 E6, S2 E9, S2 E11, S2 E10, S1 E1", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S2 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 1, "bufferFree": true}, "cell": "S2 E3", "action": "discard", "reason": "gap", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 9, "bufferFree": false}, "cell": "S2 E3", "action": "discard", "reason": "gap", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 255, "bufferFree": true}, "cell": "S2 E4", "action": "discard", "reason": "repeated", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 246, "bufferFree": false}, "cell": "S2 E4", "action": "discard", "reason": "repeated", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "BD"}, "cell": "S2 E6", "action": "accept", "reason": null, "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "invalid-frame"}, "cell": "S2 E9", "action": "discard", "reason": "invalid", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "report"}, "cell": "S2 E11", "action": null, "reason": null, "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "buffer-released"}, "cell": "S2 E10", "action": null, "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Wait ends with Unlock, with Set V(R), and with a frame outside the window", "source": "232.1-B-2 table 6-1: S1 E2, S2 E7, S2 E8, S2 E5, S3 E11, S3 E10, S3 E7, S1 E1", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "unlock"}}, "cell": "S2 E7", "action": "execute", "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 50}}, "cell": "S2 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 50, "lockout": false, "wait": false, "retransmit": false, "farmB": 2}},
+      {"in": {"op": "frame", "type": "AD", "ns": 50, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 50, "lockout": false, "wait": true, "retransmit": true, "farmB": 2}},
+      {"in": {"op": "frame", "type": "AD", "ns": 60, "bufferFree": true}, "cell": "S2 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 50, "lockout": true, "wait": true, "retransmit": true, "farmB": 2}},
+      {"in": {"op": "report"}, "cell": "S3 E11", "action": null, "reason": null, "after": {"state": 3, "vr": 50, "lockout": true, "wait": true, "retransmit": true, "farmB": 2}},
+      {"in": {"op": "buffer-released"}, "cell": "S3 E10", "action": null, "reason": null, "after": {"state": 3, "vr": 50, "lockout": true, "wait": false, "retransmit": true, "farmB": 2}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "unlock"}}, "cell": "S3 E7", "action": "execute", "reason": null, "after": {"state": 1, "vr": 50, "lockout": false, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "frame", "type": "AD", "ns": 50, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 51, "lockout": false, "wait": false, "retransmit": false, "farmB": 3}}
+    ] },
+    { "name": "Lockout: every event until Unlock", "source": "232.1-B-2 table 6-1: S1 E8, S1 E5, S3 E1, S3 E2, S3 E3, S3 E4, S3 E5, S3 E6, S3 E8, S3 E9, S3 E10, S3 E11, S3 E7, S1 E1", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 100}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 110, "bufferFree": true}, "cell": "S1 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 100, "bufferFree": true}, "cell": "S3 E1", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 100, "bufferFree": false}, "cell": "S3 E2", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 101, "bufferFree": true}, "cell": "S3 E3", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 99, "bufferFree": true}, "cell": "S3 E4", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 200, "bufferFree": true}, "cell": "S3 E5", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "BD"}, "cell": "S3 E6", "action": "accept", "reason": null, "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 2}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 7}}, "cell": "S3 E8", "action": "discard", "reason": "lockout", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "invalid-frame"}, "cell": "S3 E9", "action": "discard", "reason": "invalid", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "buffer-released"}, "cell": "S3 E10", "action": null, "reason": null, "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "report"}, "cell": "S3 E11", "action": null, "reason": null, "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 3}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "unlock"}}, "cell": "S3 E7", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 7}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 7, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 7, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 8, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Unlock clears the wait flag that lockout kept", "source": "232.1-B-2 table 6-1: S1 E2, S2 E5, S3 E7", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 128, "bufferFree": true}, "cell": "S2 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 0, "lockout": true, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "unlock"}}, "cell": "S3 E7", "action": "execute", "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Sequence numbers wrap from 255 to 0", "source": "232.1-B-2 table 6-1: S1 E8, S1 E3, S1 E1, S1 E4", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 254}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 254, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 254, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 7, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 254, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 254, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 255, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 255, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 255, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 246, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Window edges with W = 20: last number of the positive part", "source": "232.1-B-2 sections 6.1.8.3.1 and 6.3.1, table 6-1: S1 E3", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 100}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 109, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": true, "farmB": 1}}
+    ] },
+    { "name": "Window edges with W = 20: first number after the positive part", "source": "232.1-B-2 sections 6.1.8.3.1 and 6.3.1, table 6-1: S1 E5", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 100}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 110, "bufferFree": true}, "cell": "S1 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Window edges with W = 20: last number of the negative part", "source": "232.1-B-2 sections 6.1.8.3.1 and 6.3.1, table 6-1: S1 E4", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 100}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 90, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Window edges with W = 20: first number before the negative part", "source": "232.1-B-2 sections 6.1.8.3.1 and 6.3.1, table 6-1: S1 E5", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": {"type": "set-vr", "vr": 100}}, "cell": "S1 E8", "action": "execute", "reason": null, "after": {"state": 1, "vr": 100, "lockout": false, "wait": false, "retransmit": false, "farmB": 1}},
+      {"in": {"op": "frame", "type": "AD", "ns": 89, "bufferFree": true}, "cell": "S1 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 100, "lockout": true, "wait": false, "retransmit": false, "farmB": 1}}
+    ] },
+    { "name": "Smallest window W = 2: any gap is a lockout", "source": "232.1-B-2 table 6-1: S1 E1, S1 E4, S1 E5", "pw": 1, "nw": 1, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 2, "bufferFree": true}, "cell": "S1 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 1, "lockout": true, "wait": false, "retransmit": false, "farmB": 0}}
+    ] },
+    { "name": "Largest symmetric window W = 254: two numbers are outside", "source": "232.1-B-2 table 6-1: S1 E3, S1 E4, S1 E5", "pw": 127, "nw": 127, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 126, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 129, "bufferFree": true}, "cell": "S1 E4", "action": "discard", "reason": "repeated", "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 127, "bufferFree": true}, "cell": "S1 E5", "action": "discard", "reason": "outside-window", "after": {"state": 3, "vr": 0, "lockout": true, "wait": false, "retransmit": true, "farmB": 0}}
+    ] },
+    { "name": "No repeats allowed: PW = W = 256, NW = 0, so lockout is impossible", "source": "232.1-B-2 section 6.1.8.3.2, table 6-1: S1 E1, S1 E3", "pw": 256, "nw": 0, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 128, "bufferFree": true}, "cell": "S1 E3", "action": "discard", "reason": "gap", "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}}
+    ] },
+    { "name": "Unknown control command in a Type-BC frame: invalid, not counted", "source": "232.1-B-2 section 6.3.2.1, table 6-1: S1 E9", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "BC", "control": null}, "cell": "S1 E9", "action": "discard", "reason": "invalid", "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}}
+    ] },
+    { "name": "The expected frame comes with a free buffer but without the release signal: discarded, still S2", "source": "own code (the book has S2 E1 as not applicable)", "pw": 10, "nw": 10, "steps": [
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": false}, "cell": "S1 E2", "action": "discard", "reason": "no-buffer", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S2 E1", "action": "discard", "reason": "wait", "after": {"state": 2, "vr": 0, "lockout": false, "wait": true, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "buffer-released"}, "cell": "S2 E10", "action": null, "reason": null, "after": {"state": 1, "vr": 0, "lockout": false, "wait": false, "retransmit": true, "farmB": 0}},
+      {"in": {"op": "frame", "type": "AD", "ns": 0, "bufferFree": true}, "cell": "S1 E1", "action": "accept", "reason": null, "after": {"state": 1, "vr": 1, "lockout": false, "wait": false, "retransmit": false, "farmB": 0}}
+    ] }
+  ]
+}

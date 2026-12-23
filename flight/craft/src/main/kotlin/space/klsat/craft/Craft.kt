@@ -1,6 +1,7 @@
 package space.klsat.craft
 
 import space.klsat.core.*
+import space.klsat.core.link.SpaceLinkConfig
 import kotlin.math.sin
 
 /** The hardware an Android host offers. Leave out what the phone does not have. */
@@ -174,6 +175,7 @@ class Craft(
         // One simulated field is enough to stop an older ground from taking the packet for measured.
         sensorsSource = if (1 in sensorSources && 2 !in sensorSources) 1 else 2, sensorSources = sensorSources,
         gpsSource = if (uses(Component.GPS, Source.PHONE)) 1 else 2,
+        link = base.link?.withScid(SpaceLinkConfig.scidOf(profile.id)),
         lowBattery = profile.lowBattery, radio = profile.radio, craftId = profile.id, craftName = profile.displayName,
         hasLight = has(Component.SUN_SENSOR), hasPressure = has(Component.PRESSURE), hasProximity = false,
         hasAccel = has(Component.ACCELEROMETER), hasGyro = has(Component.GYRO), hasMag = has(Component.MAGNETOMETER),

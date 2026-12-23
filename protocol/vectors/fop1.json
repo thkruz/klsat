@@ -1,0 +1,118 @@
+{
+  "book": "CCSDS 232.1-B-2 with Cor. 1",
+  "about": "FOP-1. Each case starts with a new FOP-1: S6, V(S) = NN(R) = 0. 'at' is the time in milliseconds. 'lower' lists the requests to the lower layer (type, id or command, N(S), 'again' for a repeat), 'notify' the notifications in order. 'event' is null when the timer did not expire.",
+  "cases": [
+    { "name": "Three units, the window is full, the fourth waits until the first is acknowledged", "source": "232.1-B-2 table 5-1: S6 E23, S1 E19, S1 E20, S1 E41, S1 E5, S1 E6, S1 E2, S1 E1", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "c"}, "event": "E20", "lower": [], "notify": ["fdu-reject c"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": ["AD b 1"], "notify": ["fdu-accept b"], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 2, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 3, "in": {"op": "request-ad", "id": "c"}, "event": "E19", "lower": ["AD c 2"], "notify": ["fdu-accept c"], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 4, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 5, "in": {"op": "request-ad", "id": "d"}, "event": "E19", "lower": [], "notify": [], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 6, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 0}, "event": "E5", "lower": [], "notify": [], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 7, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 1}, "event": "E6", "lower": ["AD d 3"], "notify": ["fdu-confirm a", "fdu-accept d"], "after": {"state": 1, "vs": 4, "nnr": 1}},
+      {"at": 8, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 4, "nnr": 1}},
+      {"at": 9, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 4}, "event": "E2", "lower": [], "notify": ["fdu-confirm b", "fdu-confirm c", "fdu-confirm d"], "after": {"state": 1, "vs": 4, "nnr": 4}},
+      {"at": 10, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 4}, "event": "E1", "lower": [], "notify": [], "after": {"state": 1, "vs": 4, "nnr": 4}}
+    ] },
+    { "name": "A lost frame: the retransmit flag sends all frames again from the missing one, in order", "source": "232.1-B-2 table 5-1: S1 E8, S2 E41, S2 E10, S2 E2", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": ["AD b 1"], "notify": ["fdu-accept b"], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 2, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 2, "in": {"op": "request-ad", "id": "c"}, "event": "E19", "lower": ["AD c 2"], "notify": ["fdu-accept c"], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 3, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 3, "nnr": 0}},
+      {"at": 4, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": true, "reportValue": 1}, "event": "E8", "lower": ["abort", "AD b 1 again"], "notify": ["fdu-confirm a"], "after": {"state": 2, "vs": 3, "nnr": 1}},
+      {"at": 5, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": ["AD c 2 again"], "notify": [], "after": {"state": 2, "vs": 3, "nnr": 1}},
+      {"at": 6, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": true, "reportValue": 1}, "event": "E12", "lower": [], "notify": [], "after": {"state": 2, "vs": 3, "nnr": 1}},
+      {"at": 7, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 2, "vs": 3, "nnr": 1}},
+      {"at": 8, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 3}, "event": "E2", "lower": [], "notify": ["fdu-confirm b", "fdu-confirm c"], "after": {"state": 1, "vs": 3, "nnr": 3}}
+    ] },
+    { "name": "Wait: nothing is repeated until the wait flag is off", "source": "232.1-B-2 table 5-1: S1 E11, S3 E19, S3 E16, S3 E10, S2 E2", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 2, "in": {"op": "clcw", "lockout": false, "wait": true, "retransmit": true, "reportValue": 0}, "event": "E11", "lower": [], "notify": [], "after": {"state": 3, "vs": 1, "nnr": 0}},
+      {"at": 3, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": [], "notify": [], "after": {"state": 3, "vs": 1, "nnr": 0}},
+      {"at": 1000, "in": {"op": "tick"}, "event": "E16", "lower": [], "notify": [], "after": {"state": 3, "vs": 1, "nnr": 0}},
+      {"at": 1001, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": true, "reportValue": 0}, "event": "E10", "lower": ["abort", "AD a 0 again"], "notify": [], "after": {"state": 2, "vs": 1, "nnr": 0}},
+      {"at": 1002, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": ["AD b 1"], "notify": ["fdu-accept b"], "after": {"state": 2, "vs": 2, "nnr": 0}},
+      {"at": 1003, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 2, "vs": 2, "nnr": 0}},
+      {"at": 1004, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 2}, "event": "E2", "lower": [], "notify": ["fdu-confirm a", "fdu-confirm b"], "after": {"state": 1, "vs": 2, "nnr": 2}}
+    ] },
+    { "name": "No acknowledgement at all: one repeat, then the alert purges both queues", "source": "232.1-B-2 table 5-1: S1 E16, S1 E17", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 999, "in": {"op": "tick"}, "event": null, "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1000, "in": {"op": "tick"}, "event": "E16", "lower": ["abort"], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1001, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": ["AD a 0 again"], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 2000, "in": {"op": "tick"}, "event": "E17", "lower": [], "notify": ["fdu-negative-confirm a", "fdu-reject b", "alert T1"], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 2001, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 2002, "in": {"op": "request-ad", "id": "c"}, "event": "E19", "lower": [], "notify": ["fdu-reject c"], "after": {"state": 6, "vs": 1, "nnr": 0}}
+    ] },
+    { "name": "Lockout: alert, set V(S) to N(R), Unlock, first frame again", "source": "232.1-B-2 table 5-1: S1 E14, S6 E35, S6 E25, S5 E14, S5 E43, S5 E16, S5 E1; section 4.1 note 2", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 2, "in": {"op": "clcw", "lockout": true, "wait": false, "retransmit": false, "reportValue": 9}, "event": "E14", "lower": [], "notify": ["fdu-negative-confirm a", "alert lockout"], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 3, "in": {"op": "directive", "directive": {"type": "set-vs", "value": 9}}, "event": "E35", "lower": [], "notify": ["directive-accept set-vs", "directive-confirm set-vs"], "after": {"state": 6, "vs": 9, "nnr": 9}},
+      {"at": 4, "in": {"op": "directive", "directive": {"type": "init-ad-unlock"}}, "event": "E25", "lower": ["BC unlock"], "notify": ["directive-accept init-ad-unlock"], "after": {"state": 5, "vs": 9, "nnr": 9}},
+      {"at": 5, "in": {"op": "clcw", "lockout": true, "wait": false, "retransmit": false, "reportValue": 9}, "event": "E14", "lower": [], "notify": [], "after": {"state": 5, "vs": 9, "nnr": 9}},
+      {"at": 6, "in": {"op": "lower-accept", "type": "BC"}, "event": "E43", "lower": [], "notify": [], "after": {"state": 5, "vs": 9, "nnr": 9}},
+      {"at": 1004, "in": {"op": "tick"}, "event": "E16", "lower": ["abort", "BC unlock again"], "notify": [], "after": {"state": 5, "vs": 9, "nnr": 9}},
+      {"at": 1005, "in": {"op": "lower-accept", "type": "BC"}, "event": "E43", "lower": [], "notify": [], "after": {"state": 5, "vs": 9, "nnr": 9}},
+      {"at": 1006, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 9}, "event": "E1", "lower": [], "notify": ["directive-confirm init-ad-unlock"], "after": {"state": 1, "vs": 9, "nnr": 9}},
+      {"at": 1007, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": ["AD b 9"], "notify": ["fdu-accept b"], "after": {"state": 1, "vs": 10, "nnr": 9}}
+    ] },
+    { "name": "Start with Set V(R), then the numbers wrap", "source": "232.1-B-2 table 5-1: S6 E27, S5 E13, S5 E1, S1 E19, S1 E2", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad-set-vr", "value": 255}}, "event": "E27", "lower": ["BC set-vr 255"], "notify": ["directive-accept init-ad-set-vr"], "after": {"state": 5, "vs": 255, "nnr": 255}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "BC"}, "event": "E43", "lower": [], "notify": [], "after": {"state": 5, "vs": 255, "nnr": 255}},
+      {"at": 2, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 3}, "event": "E13", "lower": [], "notify": [], "after": {"state": 5, "vs": 255, "nnr": 255}},
+      {"at": 3, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 255}, "event": "E1", "lower": [], "notify": ["directive-confirm init-ad-set-vr"], "after": {"state": 1, "vs": 255, "nnr": 255}},
+      {"at": 4, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 255"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 0, "nnr": 255}},
+      {"at": 5, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 0, "nnr": 255}},
+      {"at": 6, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": ["AD b 0"], "notify": ["fdu-accept b"], "after": {"state": 1, "vs": 1, "nnr": 255}},
+      {"at": 7, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 255}},
+      {"at": 8, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 1}, "event": "E2", "lower": [], "notify": ["fdu-confirm a", "fdu-confirm b"], "after": {"state": 1, "vs": 1, "nnr": 1}}
+    ] },
+    { "name": "Timeout type 1: suspend, terminate changes nothing, resume, late acknowledgement", "source": "232.1-B-2 table 5-1: S1 E18, S6 E29, S6 E31, S1 E2; section 4.1 note 1", "parameters": {"window": 3, "t1Ms": 1000, "limit": 1, "timeoutType": 1}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1000, "in": {"op": "tick"}, "event": "E18", "lower": [], "notify": ["suspend"], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 1001, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 1}, "event": "E2", "lower": [], "notify": [], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 1002, "in": {"op": "directive", "directive": {"type": "terminate"}}, "event": "E29", "lower": [], "notify": ["directive-accept terminate", "directive-confirm terminate"], "after": {"state": 6, "vs": 1, "nnr": 0}},
+      {"at": 1003, "in": {"op": "directive", "directive": {"type": "resume"}}, "event": "E31", "lower": [], "notify": ["directive-accept resume", "directive-confirm resume"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1004, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 1}, "event": "E2", "lower": [], "notify": ["fdu-confirm a"], "after": {"state": 1, "vs": 1, "nnr": 1}}
+    ] },
+    { "name": "Terminate with units in both queues, then start again from the N(R) of the craft", "source": "232.1-B-2 table 5-1: S1 E29, S6 E35, S6 E24, S4 E1", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "directive", "directive": {"type": "init-ad"}}, "event": "E23", "lower": [], "notify": ["directive-accept init-ad", "directive-confirm init-ad"], "after": {"state": 1, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-ad", "id": "a"}, "event": "E19", "lower": ["AD a 0"], "notify": ["fdu-accept a"], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 1, "vs": 1, "nnr": 0}},
+      {"at": 2, "in": {"op": "request-ad", "id": "b"}, "event": "E19", "lower": ["AD b 1"], "notify": ["fdu-accept b"], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 3, "in": {"op": "request-ad", "id": "c"}, "event": "E19", "lower": [], "notify": [], "after": {"state": 1, "vs": 2, "nnr": 0}},
+      {"at": 4, "in": {"op": "directive", "directive": {"type": "terminate"}}, "event": "E29", "lower": [], "notify": ["directive-accept terminate", "fdu-negative-confirm a", "fdu-negative-confirm b", "fdu-reject c", "alert term", "directive-confirm terminate"], "after": {"state": 6, "vs": 2, "nnr": 0}},
+      {"at": 5, "in": {"op": "lower-accept", "type": "AD"}, "event": "E41", "lower": [], "notify": [], "after": {"state": 6, "vs": 2, "nnr": 0}},
+      {"at": 6, "in": {"op": "directive", "directive": {"type": "set-vs", "value": 1}}, "event": "E35", "lower": [], "notify": ["directive-accept set-vs", "directive-confirm set-vs"], "after": {"state": 6, "vs": 1, "nnr": 1}},
+      {"at": 7, "in": {"op": "directive", "directive": {"type": "init-ad-clcw"}}, "event": "E24", "lower": [], "notify": ["directive-accept init-ad-clcw"], "after": {"state": 4, "vs": 1, "nnr": 1}},
+      {"at": 8, "in": {"op": "clcw", "lockout": false, "wait": false, "retransmit": false, "reportValue": 1}, "event": "E1", "lower": [], "notify": ["directive-confirm init-ad-clcw"], "after": {"state": 1, "vs": 1, "nnr": 1}},
+      {"at": 9, "in": {"op": "request-ad", "id": "d"}, "event": "E19", "lower": ["AD d 1"], "notify": ["fdu-accept d"], "after": {"state": 1, "vs": 2, "nnr": 1}}
+    ] },
+    { "name": "Expedited units go out in S6, one at a time", "source": "232.1-B-2 table 5-1: S6 E21, S6 E22, S6 E45", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "request-bd", "id": "s"}, "event": "E21", "lower": ["BD s"], "notify": ["fdu-accept s"], "after": {"state": 6, "vs": 0, "nnr": 0}},
+      {"at": 0, "in": {"op": "request-bd", "id": "t"}, "event": "E22", "lower": [], "notify": ["fdu-reject t"], "after": {"state": 6, "vs": 0, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-accept", "type": "BD"}, "event": "E45", "lower": [], "notify": ["fdu-accept s"], "after": {"state": 6, "vs": 0, "nnr": 0}},
+      {"at": 2, "in": {"op": "request-bd", "id": "t"}, "event": "E21", "lower": ["BD t"], "notify": ["fdu-accept t"], "after": {"state": 6, "vs": 0, "nnr": 0}}
+    ] },
+    { "name": "The lower layer refuses an expedited unit: alert, and the next unit can go", "source": "own code (table 5-1 S6 E46 gives the alert; the reject of the unit and the Ready flag are own choices)", "parameters": {"window": 3, "t1Ms": 1000, "limit": 2, "timeoutType": 0}, "steps": [
+      {"at": 0, "in": {"op": "request-bd", "id": "s"}, "event": "E21", "lower": ["BD s"], "notify": ["fdu-accept s"], "after": {"state": 6, "vs": 0, "nnr": 0}},
+      {"at": 1, "in": {"op": "lower-reject", "type": "BD"}, "event": "E46", "lower": [], "notify": ["fdu-reject s", "alert LLIF"], "after": {"state": 6, "vs": 0, "nnr": 0}},
+      {"at": 2, "in": {"op": "request-bd", "id": "t"}, "event": "E21", "lower": ["BD t"], "notify": ["fdu-accept t"], "after": {"state": 6, "vs": 0, "nnr": 0}}
+    ] }
+  ]
+}

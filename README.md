@@ -25,6 +25,8 @@ Start a KLGS ground server on the same computer with `KLSAT_DEV_TOKEN=dev`, then
 ./gradlew -q :flight:sim:run --args="--host localhost --token dev"
 ```
 
+The simulator offers the framed and encrypted space link of [the protocol](protocol/PROTOCOL.md#space-link). Set `KLSAT_LINK=0` to run without it. It starts with public training keys; `KLSAT_LINK_KEYS` names another key file for a first start. Keys and counters are then kept in `.klsat-sim`, and the kept ones are used from there on. Each spacecraft has its own files there. A second simulator for the same spacecraft, or for the same spacecraft ID, stops with a message. A copy of the same spacecraft in another folder repeats its keys and numbers, so use that only for separate tests. An older `kv.properties` is read when a spacecraft has no files yet, and left in place. To start again from new, delete it together with the other files.
+
 ## Choose a spacecraft
 
 Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit taken from the ground's schedule.
