@@ -85,6 +85,13 @@ Optional `link` object in `capabilities`, sent by a craft that can use the space
 
 A ground that wants it adds `"link":1` to `paired`. See Space link.
 
+With `link`, and only with it, the craft also offers to send pictures by CFDP:
+
+    "files":{"version":1,"entity":162}
+
+`entity` is the craft's CFDP entity ID, its spacecraft ID. A ground that receives files adds `"files":1` to `paired`, beside
+`"link":1`. See Pictures by CFDP.
+
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
 
@@ -126,6 +133,9 @@ not matching the actual byte count, unknown APID, and application data shorter t
 | 10 | GPS | TM | 0.2 Hz |
 | 11 | Craft status | TM | 1 Hz |
 | 12 | Link security | TM and TC | on demand, only inside the space link |
+| 13 | File PDU | TM and TC | on demand, only inside the space link |
+
+APID 13 has no secondary header (see Pictures by CFDP).
 
 ## APID 1 Housekeeping
 
@@ -480,6 +490,7 @@ Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `
 - CAPTURE: `u16 imageId`.
 - LIST_IMAGES: `u8 n`, then n x (`u16 imageId`, `u32 length`, `u32 crc32`, `u64 capturedUtcMs`).
 - GET_IMAGE: `u16 imageId`, `u16 chunkCount` (of the whole image, also when only some chunks were asked for); sent after the last chunk.
+  By CFDP: `u16 imageId`, `u16 0`, `u32 transaction number`; sent as soon as the transaction exists (see Pictures by CFDP).
 - A duplicate replays the stored final stage with reason 5.
 
 ## APID 8 Image chunk
@@ -488,6 +499,44 @@ Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `
 of the whole image), then up to 4096 data bytes. The ground reassembles by imageId, checks
 length and CRC before display, and may reissue GET_IMAGE (new commandId) after an interruption. When some chunks have
 arrived and the craft's hello has the `imageRanges` capability, the ground asks only for the missing ones.
+
+## Pictures by CFDP
+
+Used when the link is in use and `paired` had `"files":1`. GET_IMAGE without ranges then starts a CFDP (727.0-B-5) class 2
+transaction and no APID 8 is sent. With ranges, or without `files`, everything is as under APID 8. We implement the parts
+described here and do not claim conformance.
+
+**Answer.** `accepted`, then `completed` with `u16 imageId`, `u16 0`, `u32 transaction number`. The command is done then; the
+file is the matter of CFDP and can last over several passes. A GET_IMAGE for a picture whose transaction has not ended gets
+the same number. Up to 4 transactions run at once and take turns, PDU by PDU; one more is rejected with reason 6. Reason 9:
+no working VC 2, or the transaction number cannot be stored.
+
+**Packet.** APID 13, one PDU in a packet, no secondary header (flag 0), unsegmented (sequence flags 0b11). Type 0 down,
+type 1 up. Down on VC 2. Up on VC 0 MAP 0 under COP-1; packets on VC 1 are ignored.
+
+**PDU.** Entity IDs of 2 octets (craft = spacecraft ID, ground = 1), transaction numbers of 4 octets, small file size, no
+PDU CRC, at most 1024 octets of file data, modular checksum (type 0). Transaction numbers go up from 1 and are kept across
+restarts of the craft.
+
+**Names.** Source and destination are both `images/<imageId>.jpg`.
+
+**Message to user** in the Metadata, 24 octets: ASCII `KLIM`, `u64` real time and `u64` mission time of the capture (Unix epoch
+milliseconds), `u32` CRC-32 (IEEE) of the picture.
+
+**The craft sends** Metadata, File Data, EOF, then what a NAK asks for, and ACK (Finished). It takes ACK (EOF), NAK, Finished
+and Keep Alive. The ground acknowledges EOF, sends NAK in deferred mode (after EOF) and repeats Finished until it is
+acknowledged. A Finished for a transaction that the craft does not know gets an ACK with status undefined; a NAK for one gets
+nothing.
+
+**Timers** count only time in contact: positive ACK 5 s with 5 repeats, inactivity 600 s on both sides, NAK 10 s on the
+ground. At a fault the craft sends EOF with the condition (cancel). A picture that cannot be read is condition 4.
+
+**Pace and contact.** File data goes at the bit rate of the radio, like image chunks, and waits behind chunks asked for with
+ranges. Out of contact, with the transmitter off, while the connection is closed, or until a new connection's `paired` has
+`files`, the transactions stand still with their timers and go on where they were. SAFE mode and a low battery do not stop
+them, as with image chunks.
+
+**Restart.** The craft forgets running transactions. The ground sees the new boot, or its inactivity fault, and asks again.
 
 ## Space link
 
@@ -527,7 +576,7 @@ repair its state.
 |---|---|
 | 0 | Live telemetry, verification, link security replies |
 | 1 | Recorder playback |
-| 2 | Image chunks |
+| 2 | Image chunks, file PDUs |
 | 7 | Idle data, without security |
 
 Packets run over from one frame to the next. At the end of each tick, and of an image transfer, an idle packet (APID 2047)
@@ -543,7 +592,7 @@ the newer one first; if VC 0 has no working security association, the idle frame
 
 | VC | MAP | Content |
 |---|---|---|
-| 0 | 0 | Command packets (APID 5), under COP-1 with a window of 20 |
+| 0 | 0 | Command packets (APID 5) and file PDUs (APID 13), under COP-1 with a window of 20 |
 | 0 | 1 | Link security procedures (APID 12), under COP-1 |
 | 1 | 0 | Command packets without COP-1, Type-BD only: SAFE gets through while VC 0 is locked out |
 
@@ -642,7 +691,7 @@ Damaged frame counts or FARM-1 start from zero.
 
 ### Channels without an association
 
-- **Images (VC 2):** GET_IMAGE gets `accepted`, then `rejected` with reason 9.
+- **Images (VC 2):** GET_IMAGE gets `accepted`, then `rejected` with reason 9. Running file transactions stand still.
 - **Recorder (VC 1):** recorded frames stay in the recorder, and the log says so. They go out when the channel works again.
 - **Live (VC 0):** its packets are lost.
 

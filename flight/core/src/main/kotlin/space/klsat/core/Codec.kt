@@ -17,6 +17,7 @@ object Apid {
     const val GPS = 10
     const val CRAFT_STATUS = 11
     const val SECURITY_REPLY = 12
+    const val FILE_PDU = 13
 }
 
 object Opcode {
@@ -202,6 +203,15 @@ sealed class Packet {
         override fun hashCode() = commandId.hashCode() * 31 + stage
         override fun toString() = "Verification(id=$commandId, stage=$stage, reason=$reason, payload=${payload.size}B)"
     }
+
+    /** APID 13, one CFDP PDU without a secondary header, so it carries no time. [fromGround] is the packet type. */
+    class FilePdu(val pdu: ByteArray, val fromGround: Boolean = false) : Packet() {
+        override val utcMs get() = 0L
+        override val apid get() = Apid.FILE_PDU
+        override fun equals(other: Any?) = other is FilePdu && fromGround == other.fromGround && pdu.contentEquals(other.pdu)
+        override fun hashCode() = pdu.contentHashCode()
+        override fun toString() = "FilePdu(${pdu.size}B${if (fromGround) ", from ground" else ""})"
+    }
 }
 
 /** A decoded packet together with its header sequence count. */
@@ -246,6 +256,13 @@ object PacketCodec {
     const val CHANNELS = 7
 
     fun encode(packet: Packet, sequence: Int): ByteArray {
+        if (packet is Packet.FilePdu) {
+            require(packet.pdu.size in 1..65536) { "data field too long" }
+            return ByteBuffer.allocate(6 + packet.pdu.size).order(ByteOrder.BIG_ENDIAN)
+                .putShort(((if (packet.fromGround) 0x1000 else 0) or Apid.FILE_PDU).toShort())
+                .putShort((0xC000 or (sequence and 0x3FFF)).toShort())
+                .putShort((packet.pdu.size - 1).toShort()).put(packet.pdu).array()
+        }
         val tc = packet is Packet.Command
         val buf: ByteBuffer = when (packet) {
             is Packet.Housekeeping -> ByteBuffer.allocate(TM_SECONDARY + HK_REST + packet.channels.size * ChannelReading.SIZE).order(ByteOrder.BIG_ENDIAN).also { o ->
@@ -304,6 +321,7 @@ object PacketCodec {
             is Packet.SecurityReply -> ByteBuffer.allocate(TM_SECONDARY + packet.pdu.size).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback)); o.put(packet.pdu)
             }
+            is Packet.FilePdu -> error("written above")
             is Packet.Verification -> ByteBuffer.allocate(TM_SECONDARY + 6 + packet.payload.size).order(ByteOrder.BIG_ENDIAN).also { o ->
                 o.putLong(packet.utcMs); o.put(flags(packet.playback))
                 o.putInt(packet.commandId.toInt()); o.put(packet.stage.toByte()); o.put(packet.reason.toByte()); o.put(packet.payload)
@@ -328,6 +346,12 @@ object PacketCodec {
         val w1 = bb.short.toInt() and 0xFFFF
         val len = bb.short.toInt() and 0xFFFF
         if ((w0 ushr 13) != 0) throw PacketException("version not 0")
+        if (w0 and 0x7FF == Apid.FILE_PDU) {
+            if ((w0 and 0x0800) != 0) throw PacketException("APID 13 has no secondary header")
+            if (w1 ushr 14 != 3) throw PacketException("segmented packet")
+            if (len + 1 != bytes.size - 6) throw PacketException("length field mismatch")
+            return Decoded(w1 and 0x3FFF, Packet.FilePdu(bytes.copyOfRange(6, bytes.size), w0 and 0x1000 != 0))
+        }
         if ((w0 and 0x0800) == 0) throw PacketException("no secondary header")
         if (len + 1 != bytes.size - 6) throw PacketException("length field mismatch")
         val apid = w0 and 0x7FF

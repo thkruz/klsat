@@ -56,6 +56,8 @@ class Uplinked(
     val packets: List<ByteArray> = emptyList(), val securityReplies: List<ByteArray> = emptyList(),
     /** The number of the frame is not on disk, so only SAFE may be carried out. */
     val safeOnly: Boolean = false,
+    /** The packets came on VC 1, past COP-1. */
+    val expedited: Boolean = false,
 )
 
 /**
@@ -277,7 +279,7 @@ class SpaceLink(
         if (frame.vcid == COMMANDS) saveFarm()
         val unit = segments.accept(frame.vcid, map, frame.segmentFlags!!, checked.data!!) ?: return Uplinked()
         if (!checked.stored) log("the number of a TC frame could not be stored: only SAFE is carried out")
-        if (map == COMMAND_MAP) return Uplinked(packets = split(unit), safeOnly = !checked.stored)
+        if (map == COMMAND_MAP) return Uplinked(packets = split(unit), safeOnly = !checked.stored, expedited = frame.vcid == EXPEDITED)
         if (!checked.stored) { security.refused(checked); return Uplinked() }
         if (frame.vcid != COMMANDS || map != SECURITY_MAP) return ignored("nothing listens on VC ${frame.vcid} MAP $map")
         if (!inContact) return ignored("security procedure out of contact")

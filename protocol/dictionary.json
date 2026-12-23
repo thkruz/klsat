@@ -1,6 +1,6 @@
 {
   "protocol": 2,
-  "helloOptional": {"capabilities.link": {"version": "integer, 1", "scid": "integer, spacecraft ID, 0 to 1023"}, "device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}, "craft": {"id": "string, at most 64 characters", "name": "string, at most 64 characters", "attitudeReference": "inertial or bench"}},
+  "helloOptional": {"capabilities.files": {"version": "integer, 1", "entity": "integer, CFDP entity ID, the spacecraft ID"}, "capabilities.link": {"version": "integer, 1", "scid": "integer, spacecraft ID, 0 to 1023"}, "device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}, "craft": {"id": "string, at most 64 characters", "name": "string, at most 64 characters", "attitudeReference": "inertial or bench"}},
   "controlMessages": {
     "note": "JSON text messages; see PROTOCOL.md, Control messages. No protocol version change.",
     "toGround": ["hello", "schedule_ack", "contact_request", "sleep_notice", "link_reset_ack"],
@@ -16,7 +16,8 @@
     "9": {"name": "Verification", "type": "TM", "rateHz": null},
     "10": {"name": "GPS", "type": "TM", "rateHz": 0.2},
     "11": {"name": "Craft status", "type": "TM", "rateHz": 1},
-    "12": {"name": "Link security", "type": "TM", "rateHz": null}
+    "12": {"name": "Link security", "type": "TM", "rateHz": null},
+    "13": {"name": "File PDU", "type": "TM", "rateHz": null}
   },
   "channels": [
     {"index": 0, "id": "BATT_SOC", "unit": "%", "group": "EPS", "part": "eps", "yellowLow": 30, "redLow": 15, "yellowHigh": null, "redHigh": null},

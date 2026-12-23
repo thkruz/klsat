@@ -135,9 +135,9 @@ class CraftTest {
     @Test fun theHelloOffersTheLinkWithTheIdOfTheCraft() {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
         val shared = (Json.parse(file.readText()) as List<*>).map { it as Map<*, *> }.single { it["name"] == "hello-sim-link" }
-        fun link(config: FlightConfig): Any? {
+        fun link(config: FlightConfig, key: String = "link"): Any? {
             val hello = Json.parse(FlightCore(config, FakeClock(utc0 = 0), Sink(), MemoryKeyValueStore(), MemoryImageStore(), null, null, null).helloJson()) as Map<*, *>
-            return (hello["capabilities"] as Map<*, *>)["link"]
+            return (hello["capabilities"] as Map<*, *>)[key]
         }
         val base = FlightConfig(link = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1))
         assertEquals(shared["link"], link(craft().config(base)))
@@ -145,6 +145,8 @@ class CraftTest {
         assertEquals(0x0A1, (link(base) as Map<*, *>)["scid"].let { (it as Number).toInt() })
         assertEquals(0x0A0, (link(craft(profile.copy(id = "other")).config(base)) as Map<*, *>)["scid"].let { (it as Number).toInt() })
         assertNull(link(craft().config(FlightConfig())))
+        assertEquals(shared["files"], link(craft().config(base), "files"))
+        assertNull(link(craft().config(FlightConfig()), "files"))
     }
 
     @Test fun theSimulatorStateIsTheTrueOrbitAndIsSentOutOfContactToo() {

@@ -3,14 +3,16 @@ package space.klsat.core.files
 /** The file being sent. It must not change while its transaction runs. */
 interface FileSource {
     val size: Int
-    fun read(offset: Int, into: ByteArray, at: Int, length: Int)
+    /** Puts [length] octets from [offset] into [into] at [at] and returns how many it put there. */
+    fun read(offset: Int, into: ByteArray, at: Int, length: Int): Int
 }
 
 /** A file already in memory, read where it is. */
 class BytesSource(private val data: ByteArray) : FileSource {
     override val size get() = data.size
-    override fun read(offset: Int, into: ByteArray, at: Int, length: Int) {
+    override fun read(offset: Int, into: ByteArray, at: Int, length: Int): Int {
         data.copyInto(into, at, offset, offset + length)
+        return length
     }
 }
 
@@ -165,14 +167,12 @@ class Sender(
         if (resend.count > 0) {
             val start = resend.start()
             val length = resend.take(config.segmentSize)
-            return fileData(start, length)
+            return fileData(start, length) ?: rejected()
         }
         if (state != SenderState.SENDING) return null
         if (sent < size) {
-            val start = sent
             val length = minOf(config.segmentSize, size - sent)
-            sent += length
-            return fileData(start, length, addToChecksum = true)
+            return fileData(sent, length, addToChecksum = true)?.also { sent += length } ?: rejected()
         }
         val body = PduBody.Eof(Condition.NO_ERROR, checksumValue(), size.toLong())
         eof = body
@@ -336,9 +336,18 @@ class Sender(
         )
     )
 
-    private fun fileData(offset: Int, length: Int, addToChecksum: Boolean = false): ByteArray {
+    /** The file cannot be read: filestore rejection, whose default handler cancels (4.8). The EOF (cancel) goes out at once. */
+    private fun rejected(): ByteArray? {
+        fault(Condition.FILESTORE_REJECTION)
+        return eof?.let { sendEof(it) }
+    }
+
+    /** Null when the source throws or gives less than was asked for. */
+    private fun fileData(offset: Int, length: Int, addToChecksum: Boolean = false): ByteArray? {
         val chunk = ByteArray(length)
-        checkNotNull(file).read(offset, chunk, 0, length)
+        val source = checkNotNull(file)
+        val got = try { source.read(offset, chunk, 0, length) } catch (_: Exception) { -1 }
+        if (got != length) return null
         if (addToChecksum) checksum.add(offset.toLong(), chunk)
         return pdu(PduBody.FileData(offset.toLong(), chunk))
     }

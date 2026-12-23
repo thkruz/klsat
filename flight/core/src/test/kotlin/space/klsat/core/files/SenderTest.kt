@@ -186,6 +186,30 @@ class SenderTest {
     }
 
     @Test
+    fun aFileThatCannotBeReadIsAFilestoreRejectionAndTheOthersGoOn() {
+        fun source(read: (Int) -> Int) = object : FileSource {
+            override val size = 350
+            override fun read(offset: Int, into: ByteArray, at: Int, length: Int) = if (offset == 0) length else read(length)
+        }
+        for (bad in listOf(source { throw java.io.IOException("gone") }, source { it - 1 })) {
+            var number = 0L
+            val entity = SenderEntity(0xA1, { ++number }, config)
+            val broken = assertNotNull(entity.start(1, "a", "a", bad, 0))
+            val good = assertNotNull(entity.start(1, "b", "b", BytesSource(picture), 0))
+            val out = generateSequence { entity.nextPdu(0) }.map { assertNotNull(Pdu.decode(it)) }.toList()
+            val eof = out.filter { it.header.sequence == 1L }.map { it.body }.filterIsInstance<PduBody.Eof>().single()
+            assertEquals(Condition.FILESTORE_REJECTION, eof.condition)
+            assertEquals(100L, eof.fileSize)
+            assertEquals(Condition.FILESTORE_REJECTION, broken.condition)
+            assertEquals(SenderState.CANCELING, broken.state)
+            assertEquals(SenderState.WAITING, good.state)
+            assertEquals(4, out.count { it.header.sequence == 2L && it.body is PduBody.FileData })
+            entity.receive(reply(PduBody.Ack(Directive.EOF, Condition.FILESTORE_REJECTION, TransactionStatus.ACTIVE), 1), 0)
+            assertEquals(SenderState.FAILED, broken.state)
+        }
+    }
+
+    @Test
     fun classOneEndsWithItsEof() {
         val s = sender(acknowledged = false)
         s.tick(0)
