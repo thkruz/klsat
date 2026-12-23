@@ -14,6 +14,16 @@ class CoreTest {
         assertTrue(r.sink.all<Packet.Attitude>().isNotEmpty())
     }
 
+    @Test fun missionTimeIsThatOfHousekeeping() {
+        val r = Rig()
+        r.step(2_000)
+        assertEquals(0L, r.core.missionElapsedS, "no schedule")
+        r.schedule(scheduleJson())
+        r.step(5_000)
+        assertTrue(r.core.missionElapsedS > 0)
+        assertEquals(r.sink.all<Packet.Housekeeping>().last().missionElapsedS.toDouble(), r.core.missionElapsedS.toDouble(), 30.0)
+    }
+
     @Test fun housekeepingAndAttitudeRates() {
         val r = Rig()
         r.step(10_000)
