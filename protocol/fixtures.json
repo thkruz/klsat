@@ -1958,5 +1958,169 @@
    "opcode": 10,
    "pointing": 2
   }
+ },
+ {
+  "name": "craft-equipment",
+  "hex": "080bc0640065000001a28b9995600044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa000000202013f40000042220000c0c800004200000040600000413000004140000041a60000010142b1000001010101",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 100,
+   "utcMs": 1797638428000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 2,
+    "modeReason": 1,
+    "sunAngleDeg": 0.75
+   },
+   "thermal": {
+    "tempC": [
+     40.5,
+     -6.25,
+     32,
+     3.5,
+     11,
+     12,
+     20.75
+    ],
+    "heaterOn": true
+   },
+   "pointing": {
+    "target": 1,
+    "nadirAngleDeg": 88.5
+   },
+   "equipment": [
+    1,
+    1,
+    1,
+    1
+   ]
+  }
+ },
+ {
+  "name": "craft-equipment-not-fitted",
+  "hex": "080bc0650065000001a28b9999480044961000c3962000000000003e00000000000000bd80000040200000000000003f40000000000000000000003fa000000202013f40000042220000c0c800004200000040600000413000004140000041a60000010142b1000002ff00ff",
+  "decoded": {
+   "kind": "craftStatus",
+   "seq": 101,
+   "utcMs": 1797638429000,
+   "playback": false,
+   "wheelRpm": [
+    1200.5,
+    -300.25,
+    0
+   ],
+   "dipoleAm2": [
+    0.125,
+    0,
+    -0.0625
+   ],
+   "panelW": [
+    2.5,
+    0,
+    0.75,
+    0,
+    0,
+    1.25
+   ],
+   "source": 2,
+   "control": {
+    "mode": 2,
+    "modeReason": 1,
+    "sunAngleDeg": 0.75
+   },
+   "thermal": {
+    "tempC": [
+     40.5,
+     -6.25,
+     32,
+     3.5,
+     11,
+     12,
+     20.75
+    ],
+    "heaterOn": true
+   },
+   "pointing": {
+    "target": 1,
+    "nadirAngleDeg": 88.5
+   },
+   "equipment": [
+    2,
+    255,
+    0,
+    255
+   ]
+  }
+ },
+ {
+  "name": "cmd-set-equipment-heater-off",
+  "hex": "1805c00f000e000001a28b992800000000100b0102",
+  "decoded": {
+   "kind": "command",
+   "seq": 15,
+   "utcMs": 1797638400000,
+   "commandId": 16,
+   "opcode": 11,
+   "item": 1,
+   "setting": 2
+  }
+ },
+ {
+  "name": "cmd-set-equipment-gyro-spare",
+  "hex": "1805c010000e000001a28b992800000000110b0201",
+  "decoded": {
+   "kind": "command",
+   "seq": 16,
+   "utcMs": 1797638400000,
+   "commandId": 17,
+   "opcode": 11,
+   "item": 2,
+   "setting": 1
+  }
+ },
+ {
+  "name": "cmd-set-equipment-rate-low",
+  "hex": "1805c011000e000001a28b992800000000120b0301",
+  "decoded": {
+   "kind": "command",
+   "seq": 17,
+   "utcMs": 1797638400000,
+   "commandId": 18,
+   "opcode": 11,
+   "item": 3,
+   "setting": 1
+  }
+ },
+ {
+  "name": "cmd-set-equipment-cover-closed",
+  "hex": "1805c012000e000001a28b992800000000130b0401",
+  "decoded": {
+   "kind": "command",
+   "seq": 18,
+   "utcMs": 1797638400000,
+   "commandId": 19,
+   "opcode": 11,
+   "item": 4,
+   "setting": 1
+  }
  }
 ]
