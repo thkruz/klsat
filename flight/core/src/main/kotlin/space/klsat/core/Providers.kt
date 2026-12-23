@@ -160,6 +160,7 @@ interface ImageStore {
 /** Small persistent string store (recent command ids and boot count live here). Writes must be durable on return. */
 interface KeyValueStore {
     fun getString(key: String): String?
+    /** Throws when the value is not stored for good; link security sends no frame whose number is not covered. */
     fun putString(key: String, value: String)
 }
 

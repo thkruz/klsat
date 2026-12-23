@@ -1,10 +1,10 @@
 {
   "protocol": 2,
-  "helloOptional": {"device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}, "craft": {"id": "string, at most 64 characters", "name": "string, at most 64 characters", "attitudeReference": "inertial or bench"}},
+  "helloOptional": {"capabilities.link": {"version": "integer, 1", "scid": "integer, spacecraft ID, 0 to 1023"}, "device": {"manufacturer": "string, android.os.Build.MANUFACTURER, at most 64 characters", "model": "string, android.os.Build.MODEL, at most 64 characters"}, "craft": {"id": "string, at most 64 characters", "name": "string, at most 64 characters", "attitudeReference": "inertial or bench"}},
   "controlMessages": {
     "note": "JSON text messages; see PROTOCOL.md, Control messages. No protocol version change.",
-    "toGround": ["hello", "schedule_ack", "contact_request", "sleep_notice"],
-    "toFlight": ["paired", "schedule", "contact_instruction", "playback_ack"]
+    "toGround": ["hello", "schedule_ack", "contact_request", "sleep_notice", "link_reset_ack"],
+    "toFlight": ["paired", "schedule", "contact_instruction", "playback_ack", "link_reset"]
   },
   "protocolsAccepted": [1, 2],
   "apids": {
@@ -15,7 +15,8 @@
     "8": {"name": "Image chunk", "type": "TM", "rateHz": null},
     "9": {"name": "Verification", "type": "TM", "rateHz": null},
     "10": {"name": "GPS", "type": "TM", "rateHz": 0.2},
-    "11": {"name": "Craft status", "type": "TM", "rateHz": 1}
+    "11": {"name": "Craft status", "type": "TM", "rateHz": 1},
+    "12": {"name": "Link security", "type": "TM", "rateHz": null}
   },
   "channels": [
     {"index": 0, "id": "BATT_SOC", "unit": "%", "group": "EPS", "part": "eps", "yellowLow": 30, "redLow": 15, "yellowHigh": null, "redHigh": null},

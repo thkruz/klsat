@@ -5,8 +5,13 @@ import space.klsat.craft.Craft
 import space.klsat.craft.CraftProfile
 import space.klsat.craft.PictureSource
 import space.klsat.craft.RenderedPictures
+import space.klsat.core.link.SpaceLinkConfig
+import space.klsat.core.link.security.KeyFile
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URLEncoder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
 import kotlin.math.cos
 import kotlin.math.sin
@@ -115,9 +120,10 @@ class FileKeyValueStore(private val file: File) : KeyValueStore {
     @Synchronized override fun getString(key: String): String? = props.getProperty(key)
     @Synchronized override fun putString(key: String, value: String) {
         props.setProperty(key, value)
+        // On the disk before it replaces the old file, and at no time is there no file: link security counts on it.
         val tmp = File(file.path + ".tmp")
-        tmp.outputStream().use { props.store(it, null) }
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        FileOutputStream(tmp).use { props.store(it, null); it.fd.sync() }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 }
 
@@ -169,6 +175,19 @@ class SimPowerPlatform(
     @Synchronized fun stopAll() { task?.cancel(); timer.cancel(); link?.stop() }
 }
 
+/**
+ * The framed link, unless the environment variable KLSAT_LINK is 0. The simulator without a craft profile is KLSAT-1.
+ * KLSAT_LINK_KEYS (system property or environment variable) names a key file to start with instead of the public
+ * training keys. It counts only while the simulator has no saved link state.
+ */
+private fun linkConfig(): SpaceLinkConfig? {
+    if (System.getenv("KLSAT_LINK") == "0") return null
+    val path = System.getProperty("KLSAT_LINK_KEYS") ?: System.getenv("KLSAT_LINK_KEYS")
+    val keys = try { if (path.isNullOrEmpty()) SpaceLinkConfig.trainingKeys() else KeyFile.parse(File(path).readText()) }
+    catch (e: Exception) { System.err.println("bad link key file: ${e.message}"); System.exit(2); return null }
+    return SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, keys, allowReset = true)
+}
+
 fun main(args: Array<String>) {
     var host = "localhost"; var port = 8787; var token = System.getenv("KLSAT_DEV_TOKEN") ?: ""
     var captureDelayMs = 0L
@@ -213,7 +232,7 @@ fun main(args: Array<String>) {
     val bench = FlightConfig(target = "sim", hasBattery = false, hasBatteryCurrent = false, hasRotation = true, hasCamera = true,
         batteryDefaultPolicy = Policy.SIMULATED, attitudeSource = 2, sensorsSource = 2,
         hasLight = true, hasPressure = true, hasProximity = true, hasAccel = true, hasGyro = true, hasMag = true, hasGps = true,
-        deviceManufacturer = "KLSAT", deviceModel = "Simulator", gpsSource = 2)
+        deviceManufacturer = "KLSAT", deviceModel = "Simulator", gpsSource = 2, link = linkConfig())
     val kv = FileKeyValueStore(File(".klsat-sim/kv.properties"))
     val camera = ResourceCamera(captureDelayMs)
     val craft = profile?.let { p -> Craft(p, clock, { coreRef?.missionUtcMs() ?: clock.utcMs() }, pictures = cameraUrl?.let { RenderedPictures(it) } ?: PictureSource { _, done -> camera.capture(done) }) }

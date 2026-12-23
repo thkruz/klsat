@@ -1,6 +1,7 @@
 package space.klsat.craft
 
 import space.klsat.core.*
+import space.klsat.core.link.SpaceLinkConfig
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.*
@@ -121,6 +122,21 @@ class CraftTest {
         assertEquals("sim_state", r.sink.texts[1]["type"], "the state follows the hello at once")
         assertNull((Json.parse(FlightCore(craft(profile.copy(radio = null)).config(FlightConfig()), r.clock, r.sink, MemoryKeyValueStore(), MemoryImageStore(), null, null, null).helloJson()) as Map<*, *>)
             .let { (it["craft"] as Map<*, *>)["radio"] })
+    }
+
+    @Test fun theHelloOffersTheLinkWithTheIdOfTheCraft() {
+        val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
+        val shared = (Json.parse(file.readText()) as List<*>).map { it as Map<*, *> }.single { it["name"] == "hello-sim-link" }
+        fun link(config: FlightConfig): Any? {
+            val hello = Json.parse(FlightCore(config, FakeClock(utc0 = 0), Sink(), MemoryKeyValueStore(), MemoryImageStore(), null, null, null).helloJson()) as Map<*, *>
+            return (hello["capabilities"] as Map<*, *>)["link"]
+        }
+        val base = FlightConfig(link = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1))
+        assertEquals(shared["link"], link(craft().config(base)))
+        assertEquals(((Json.parse(shared["text"] as String) as Map<*, *>)["capabilities"] as Map<*, *>)["link"], link(craft().config(base)))
+        assertEquals(0x0A1, (link(base) as Map<*, *>)["scid"].let { (it as Number).toInt() })
+        assertEquals(0x0A0, (link(craft(profile.copy(id = "other")).config(base)) as Map<*, *>)["scid"].let { (it as Number).toInt() })
+        assertNull(link(craft().config(FlightConfig())))
     }
 
     @Test fun theSimulatorStateIsTheTrueOrbitAndIsSentOutOfContactToo() {

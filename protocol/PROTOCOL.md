@@ -9,7 +9,7 @@ IEEE 754 binary32. A float NaN means "no sample".
 The flight target opens one WebSocket to the ground: `ws://<host>:8787/flight?token=<token>`.
 The token is shown by the ground console, expires after 10 minutes and is single-use.
 
-- **Binary message** = exactly one space packet.
+- **Binary message** = exactly one space packet, or, when both sides use the space link, one CADU or one CLTU (see Space link).
 - **Text message** = one JSON control object (`hello`, `paired`, `schedule`, `schedule_ack`, `playback_ack`, and the contact handshake below).
 
 ### Control messages
@@ -79,6 +79,12 @@ While the craft sends at its low rate, `sim_state` also holds `"downlinkBitRateB
 the one in the hello. It is sent at once when the rate changes. An older ground ignores it and works out the link for the
 high rate.
 
+Optional `link` object in `capabilities`, sent by a craft that can use the space link:
+
+    "link":{"version":1,"scid":162}
+
+A ground that wants it adds `"link":1` to `paired`. See Space link.
+
 The six sensor flags (`light`, `pressure`, `proximity`, `accel`, `gyro`, `mag`) were added with APID 2; a
 `hello` without them means the sensor is absent. `rotation` covers APID 3.
 
@@ -119,6 +125,7 @@ not matching the actual byte count, unknown APID, and application data shorter t
 | 9 | Verification | TM | on demand |
 | 10 | GPS | TM | 0.2 Hz |
 | 11 | Craft status | TM | 1 Hz |
+| 12 | Link security | TM and TC | on demand, only inside the space link |
 
 ## APID 1 Housekeeping
 
@@ -481,6 +488,112 @@ Every command gets `accepted` then `completed`, or one `rejected`. Payloads on `
 of the whole image), then up to 4096 data bytes. The ground reassembles by imageId, checks
 length and CRC before display, and may reissue GET_IMAGE (new commandId) after an interruption. When some chunks have
 arrived and the craft's hello has the `imageRanges` capability, the ground asks only for the missing ones.
+
+## Space link
+
+Optional. It puts transfer frames, link security and error correction of the CCSDS kind between the packets and the
+WebSocket. Tests compare both sides with the shared cases in `vectors/`; nothing beyond those cases is claimed.
+
+### Agreement
+
+The craft offers it with `capabilities.link`: `version` is 1 and `scid` the spacecraft ID (KLSAT-1 0x0A1, KLSAT-2 0x0A2,
+any other craft 0x0A0). The ground accepts with `"link":1` in `paired`. From then until the connection closes every binary
+message is one CADU (flight to ground) or one CLTU (ground to flight). Each new connection needs its own `paired`. Without
+the offer or the answer, or with another version, everything is as without this section. Protocol version stays 2.
+
+### Downlink
+
+- **CADU, 1279 octets:** marker 1ACFFC1D, then five interleaved Reed-Solomon (255,223) codewords, randomized.
+- **TM frame, 1115 octets:** 6-octet header, security header of 14 (SPI 2, IV 12), data, MAC of 16, control word (OCF) of 4,
+  CRC-16. No secondary header. AES-256-GCM; the frame header is authenticated.
+- **Bit rate:** `bitRateBps` counts the bits of transfer frames, 8920 a frame. The coding around them does not count.
+
+| VC | Content |
+|---|---|
+| 0 | Live telemetry, verification, link security replies |
+| 1 | Recorder playback |
+| 2 | Image chunks |
+| 7 | Idle data, without security |
+
+Packets run over from one frame to the next. At the end of each tick, and of an image transfer, an idle packet (APID 2047)
+fills the last frame. While the transmitter is on a frame leaves at least once a second. When it stops, packets that have not
+left are lost. The OCF holds the CLCW of uplink VC 0. On VC 0 it changes between the CLCW and the frame security report,
+the newer one first; if VC 0 has no working security association, the idle frames do this instead.
+
+### Uplink
+
+- **CLTU:** start sequence, BCH (63,56) codeblocks, randomized, tail sequence. One wrong bit in a codeblock is corrected.
+- **TC frame, at most 1024 octets:** 5-octet header, segment header, security header of 6 (SPI 2, sequence number 4), data,
+  MAC of 16, CRC-16. AES-256-CMAC; the data is authenticated, not encrypted.
+
+| VC | MAP | Content |
+|---|---|---|
+| 0 | 0 | Command packets (APID 5), under COP-1 with a window of 20 |
+| 0 | 1 | Link security procedures (APID 12), under COP-1 |
+| 1 | 0 | Command packets without COP-1, Type-BD only: SAFE gets through while VC 0 is locked out |
+
+FARM-1 looks at a frame before security does. A frame that fails security has used up its frame number.
+
+### Security associations
+
+| SPI | Channel | Key |
+|---|---|---|
+| 1, 2, 4 | uplink VC 0 MAP 0, VC 0 MAP 1, VC 1 MAP 0 | 128, 129, 130 |
+| 11, 12, 14 | standby for the same three | none |
+| 17, 18, 19 | downlink VC 0, 1, 2 | 131, 132, 133 |
+| 27, 28, 29 | standby for the same three | none |
+
+Key 1 is the master key for key upload. A sequence number must be above the last one by at most the window, 1024 at first.
+A started downlink association takes its channel over at once.
+
+The first keys are in a training key file that is public, so they protect nothing. Never use them, or keys derived from them,
+for anything real.
+
+### APID 12 Link security
+
+One procedure PDU in each packet: tag, 16-bit length in bits, data.
+
+- **Procedure (TC):** no secondary header (that flag is 0), unsegmented. Only on uplink VC 0 MAP 1.
+- **Reply (TM):** the usual 9-octet secondary header, then the PDU. Only on downlink VC 0.
+
+A PDU counts only when its frame passed security. A procedure that is refused changes nothing and has no reply. The craft
+refuses these on top of what the procedures themselves ask for:
+
+- a change after which no association for uplink VC 1 would work, and any new number or window for associations 4 and 14 or
+  another one that serves that channel;
+- a key with the octets of any key it has ever held, under any key ID;
+- a downlink number below one already used with the key;
+- an association other than the two forms above;
+- Key Destruction and Key Inventory, which it does not support.
+
+### Resynchronization (simulator only)
+
+For when one side lost its keys or numbers. It is no transmission: it works out of contact and before `paired`.
+
+    ground -> flight  {"type":"link_reset","keys":{key file},"tcNumbersFrom":{"1":2000,"2":3000,"4":1}}
+    flight -> ground  {"type":"link_reset_ack","tcNumbersFrom":{"1":2000,"2":3000,"4":3,"11":1,"12":1,"14":1}}
+
+`keys` is a whole key file; its keys 131 to 133 must be new to the craft. `tcNumbersFrom` is the first number that the ground
+will use on each uplink SPI. The answer holds the first number the craft takes on each uplink SPI, standby ones too; they are higher than asked where the craft
+has already seen higher ones. The standby associations are without keys again. A phone, or a craft that does not
+allow it, ignores the message and logs that.
+
+A craft that lost its state starts again with its first keys and takes any number inside the window, so it cannot tell an old
+frame from a new one. Send `link_reset` before the first command to it.
+
+### What the craft remembers
+
+FARM-1, frame counts, associations, numbers and keys outlive a connection and a restart. A downlink number is used only when
+a limit at or above it has been stored, up to 4096 ahead, so after a restart numbers may jump. The next limit is stored
+when half of that is used up. If that keeps failing until the rest is used up, the channel stops until it succeeds.
+Keys, associations and limits are stored in one write. If the stored numbers belong to other keys than the stored keys, the craft sends only
+idle frames and refuses every uplink frame until `link_reset`.
+
+### What stays plain
+
+- All text messages, `sim_state` among them.
+- Command packets with SET_OVERRIDE, CLEAR_OVERRIDE, SET_GPS or SET_FAULT, and their verification packets. They act on the
+  simulation, so a ground sends them as plain space packets also while the link is in use. Any other plain packet is ignored.
 
 ## Schedule
 
