@@ -311,6 +311,9 @@ class FlightCore(
         basePolicy[channel] = policy
     }
 
+    /** Mission time in seconds as in housekeeping, 0 without a schedule. */
+    val missionElapsedS: Long @Synchronized get() = if (schedule == null) 0 else missionS.toLong()
+
     /** Modeled state of charge, percent. */
     val modeledSocPct: Double @Synchronized get() = vehicle?.socPct ?: (socWh / power.capacityWh * 100.0)
 
@@ -684,7 +687,7 @@ class FlightCore(
     private fun housekeeping(now: Long, lagMs: Long): Packet.Housekeeping {
         val list = images.list()
         return Packet.Housekeeping(
-            clock.utcMs() - lagMs, false, mode, if (schedule == null) 0 else missionS.toLong(), contact, sun, linkMode.code,
+            clock.utcMs() - lagMs, false, mode, missionElapsedS, contact, sun, linkMode.code,
             List(CHANNEL_COUNT) { resolve(it, now) }, minOf(list.size, 255), list.lastOrNull()?.id ?: 0, captureState,
             recorder.housekeepingDepth, bootCount,
         )
