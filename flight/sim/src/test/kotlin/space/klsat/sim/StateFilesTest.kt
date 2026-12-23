@@ -41,6 +41,27 @@ class StateFilesTest {
     }
 
     @Test
+    fun aValueThatCouldNotBeStoredIsNotStoredLater() {
+        for ((scid, key, other) in listOf(Triple(0x0A1, "link.0a1.sdls", "link.0a1.farm"), Triple(null, "a", "b"))) {
+            val name = if (scid == null) "craft-klsat-1.properties" else "link-0a1.properties"
+            val kv = store("klsat-1", scid); kv.putString(key, "old")
+            val block = File(folder, "$name.tmp"); assertTrue(block.mkdir())
+            assertFails { kv.putString(key, "refused") }; assertFails { kv.putString("$key.new", "refused") }
+            assertEquals("old", kv.getString(key)); assertNull(kv.getString("$key.new"))
+            assertTrue(block.delete()); kv.putString(other, "1"); kv.close()
+            assertEquals("old", file(name).getProperty(key)); assertEquals(setOf<Any>(key, other), file(name).keys)
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsNamedAndKept() {
+        val f = File(folder, "link-0a1.properties").also { it.writeText("link.0a1.sdls=\\u00zz") }
+        val e = assertFailsWith<StateUnreadable> { store("klsat-1", 0x0A1) }
+        assertTrue(f.name in e.message!!, e.message); assertEquals("link.0a1.sdls=\\u00zz", f.readText())
+        store("klsat-1", null).close() // nothing stays locked
+    }
+
+    @Test
     fun anotherProcessIsRefusedToo() {
         store("klsat-1", 0x0A1)
         val java = File(System.getProperty("java.home"), "bin/java").path

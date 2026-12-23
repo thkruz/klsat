@@ -133,7 +133,7 @@ class LinkSecurity(
             in UPLINK_KEYS -> {
                 // With a damaged state nobody knows what was taken with an old key.
                 require(!damaged || !wasHeld(key)) { "TC key ${key.id} is not new, and the saved numbers are damaged" }
-                require((tcPeaks[key.fingerprint] ?: 0L) <= MAX_TC_SET) { "TC key ${key.id} is used up, it needs a new one" }
+                require((tcPeaks[key.fingerprint] ?: 0L) < MAX_TC_SET) { "TC key ${key.id} is used up, it needs a new one" }
             }
         }
         val undo = snapshot()

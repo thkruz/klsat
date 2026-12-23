@@ -16,6 +16,9 @@ import space.klsat.core.KeyValueStore
 /** Another program has the file. */
 class StateInUse(message: String) : Exception(message)
 
+/** A state file that cannot be read. Nothing is replaced: its numbers may still be needed. */
+class StateUnreadable(message: String) : Exception(message)
+
 /** A properties file that belongs to this process until [close]. */
 private class StateFile(private val file: File, private val what: String) : Closeable {
     private val lockFile = RandomAccessFile(File(file.path + ".lock"), "rw")
@@ -26,10 +29,13 @@ private class StateFile(private val file: File, private val what: String) : Clos
         val lock = try { lockFile.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
         if (lock == null) {
             lockFile.close()
-            throw StateInUse("another simulator already runs $what in this folder (${file.path} is in use). Stop it, or start this one in another folder.")
+            throw StateInUse("another simulator already runs $what in this folder (${file.path} is in use). Stop it, or start another craft. A copy of the same craft in another folder repeats its keys and numbers.")
         }
         isNew = !file.exists()
-        if (!isNew) try { file.inputStream().use { props.load(it) } } catch (e: Exception) { close(); throw e }
+        if (!isNew) try { file.inputStream().use { props.load(it) } } catch (e: Exception) {
+            close()
+            throw StateUnreadable("the state file ${file.path} cannot be read (${e.message}). Move it away to start $what with a new state, then resynchronize link security.")
+        }
     }
 
     fun write() {
@@ -85,8 +91,15 @@ class FileKeyValueStore(folder: File, craftId: String, scid: Int?) : KeyValueSto
     @Synchronized override fun getString(key: String): String? = fileOf(key).props.getProperty(key)
     @Synchronized override fun putString(key: String, value: String) {
         val file = fileOf(key)
+        val before = file.props.getProperty(key)
         file.props.setProperty(key, value)
-        if (file === craft) file.write() else file.writeForGood()
+        try {
+            if (file === craft) file.write() else file.writeForGood()
+        } catch (e: Exception) {
+            // The caller goes on with the old value, so a later put of another key must not store this one.
+            if (before == null) file.props.remove(key) else file.props.setProperty(key, before)
+            throw e
+        }
     }
 
     override fun close() { link?.close(); craft.close() }

@@ -251,6 +251,14 @@ class LinkSecurityTest {
     private val fresh get() = file { it + 60 }
 
     @Test
+    fun anOldKeyAtTheLastNumberThatCanBeSetIsRefusedByAReset() {
+        val old = file { if (it in 131..133) it + 60 else it }
+        link.handle(pdu(0x15, u16(1) + bytesOf(MAX_TC_NUMBER, 4))); assertNull(link.lastRefusal)
+        assertEquals(FrameStatus.OK, send((1L shl 31) - 1))
+        assertFailsWith<IllegalArgumentException>("the next number would be past the range") { link.reset(old, first(1)) }
+    }
+
+    @Test
     fun aResetWithNewKeysStartsTheNumbersAgain() {
         link.handle(pdu(0x15, u16(1) + bytesOf(MAX_TC_NUMBER, 4))); assertNull(link.lastRefusal)
         assertEquals(FrameStatus.OK, send(MAX_TC_NUMBER))

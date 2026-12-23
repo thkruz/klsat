@@ -591,7 +591,8 @@ with a valid number for all six SPIs.
 - An uplink key that is new starts with the number asked for, however high the last one was.
 - An uplink key that the craft has had before only goes forward, so the number in the answer can be higher than asked. It is
   refused when its numbers have reached the upper half of the range.
-- If the stored state was damaged, all session keys must be new.
+- If the stored state was damaged, all session keys must be new. The craft then knows only its first keys as old ones, so it
+  cannot refuse others that it had before. The ground must always send keys it has never used.
 
 A craft that does not allow the reset, such as a phone, answers with `ok` false. One without the link ignores the message.
 
@@ -608,7 +609,8 @@ FARM-1, frame counts, associations, numbers and keys outlive a connection and a 
 stored in one write, and each procedure that changes them is stored before its reply leaves.
 
 - **Uplink numbers** are stored with each frame that passes security. While that fails the craft carries out only SAFE. It
-  rejects other commands with reason 9 and leaves procedures without a reply, until a number can be stored again.
+  rejects other commands with reason 9 and leaves procedures without a reply, until a number can be stored again. A command
+  rejected in this way can still run if the craft restarts and the same frame is sent again, because its number was not kept.
 - **Downlink numbers** are used only when a limit at or above them has been stored, up to 4096 ahead, so after a restart they
   may jump. The next limit is stored when half of that is used up. If that keeps failing until the rest is used up, the
   channel stops until it succeeds.

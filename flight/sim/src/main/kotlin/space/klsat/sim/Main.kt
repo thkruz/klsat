@@ -219,6 +219,7 @@ fun main(args: Array<String>) {
     val craftId = profile?.id ?: "klsat-1"
     val kv = try { FileKeyValueStore(File(".klsat-sim"), craftId, bench.link?.let { SpaceLinkConfig.scidOf(craftId) }) }
     catch (e: StateInUse) { System.err.println(e.message); System.exit(2); return }
+    catch (e: StateUnreadable) { System.err.println(e.message); System.exit(2); return }
     val camera = ResourceCamera(captureDelayMs)
     val craft = profile?.let { p -> Craft(p, clock, { coreRef?.missionUtcMs() ?: clock.utcMs() }, pictures = cameraUrl?.let { RenderedPictures(it) } ?: PictureSource { _, done -> camera.capture(done) }) }
     val core = if (craft != null) FlightCore(
