@@ -105,6 +105,14 @@ class CraftTest {
         send(Opcode.CLEAR_OVERRIDE, 0); assertEquals(ok, send(Opcode.SET_POINTING, 2))
     }
 
+    @Test fun aScheduleThatKeepsTheStateMovesOnlyTheTime() {
+        val r = Rig(); r.core.onText(schedule(600, 600_000)); r.run(20_000); val v = r.craft.vehicle
+        val soc = v.socPct; val later = profile.epochUtcMs + 40_000_000L; assertNotEquals(80.0, soc, 0.5)
+        r.core.onText(schedule(600, 600_000).replace("\"startUtcMs\":${profile.epochUtcMs}", "\"startUtcMs\":$later,\"keepState\":true"))
+        assertEquals(later, v.utcMs); assertEquals(soc, v.socPct); assertNotEquals(AttitudeControl.DETUMBLE, v.control!!.mode)
+        r.core.onText(schedule(600, 600_000)); assertEquals(profile.epochUtcMs, v.utcMs); assertEquals(AttitudeControl.DETUMBLE, v.control!!.mode)
+    }
+
     @Test fun onlyACraftThatCanTurnOffersPointing() {
         fun offered(r: FlightCore) = ((Json.parse(r.helloJson()) as Map<*, *>)["capabilities"] as Map<*, *>)["pointing"]
         val r = Rig(); assertEquals(true, offered(r.core))

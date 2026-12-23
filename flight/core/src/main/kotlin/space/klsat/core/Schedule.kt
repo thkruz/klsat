@@ -55,6 +55,8 @@ data class Schedule(
     val missionId: String, val linkMode: LinkMode, val startUtcMs: Long, val rate: Double, val validForS: Double,
     val initialContact: Boolean, val initialSun: Int, val events: List<ScheduleEvent>, val power: PowerSpec,
     val track: GroundTrack? = null,
+    /** Only the time changes: a craft with its own hardware goes on with the battery, heat and pointing it has. */
+    val keepState: Boolean = false,
 ) {
     companion object {
         val EVENT_KINDS = setOf("AOS", "LOS", "ECLIPSE_ENTER", "ECLIPSE_EXIT", "PENUMBRA_ENTER", "PENUMBRA_EXIT", "CAPTURE")
@@ -94,6 +96,7 @@ data class Schedule(
                 mode, num(o["startUtcMs"], "startUtcMs").toLong(), rate, num(o["validForS"], "validForS"),
                 contact, sun, events, power,
                 (o["track"] as? Map<*, *>)?.let { GroundTrack.fromJson(it) },
+                o["keepState"] as? Boolean ?: false,
             )
         }
     }

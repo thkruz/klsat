@@ -34,6 +34,18 @@ class ControlTest {
         assertEquals(v.trueSunAngle(), v.control!!.sunAngleDeg!!, 3.0)
     }
 
+    @Test fun aMoveInTimeKeepsThePointingAndTheCharge() {
+        for (target in listOf(Pointing.NADIR, Pointing.SUN)) for (hours in listOf(-30.0, 0.8, 5.0, 24.0)) {
+            val v = craft().vehicle; v.run(9000); assertTrue(v.setPointing(target)); v.run(3000)
+            fun off() = if (target == Pointing.NADIR) v.trueNadirAngle() else v.trueSunAngle()
+            val before = off(); val soc = v.socPct; val to = v.utcMs + (hours * 3_600_000).toLong()
+            v.moveTo(to)
+            assertEquals(to, v.utcMs); assertEquals(soc, v.socPct); assertEquals(before, off(), 0.1, "target $target, $hours h")
+            repeat(20) { v.run(30); if (target == Pointing.NADIR || v.lit()) assertTrue(off() < 5, "target $target, $hours h: ${off()} deg off after the move") }
+            assertNotEquals(AttitudeControl.DETUMBLE, v.control!!.mode)
+        }
+    }
+
     @Test fun stopsAFastTumbleWithTheTorquersAlone() {
         val v = craft(base.copy(tumbleDegS = 10.0)).vehicle; var t = 0
         while (v.control!!.mode == AttitudeControl.DETUMBLE && t < 86_400) {

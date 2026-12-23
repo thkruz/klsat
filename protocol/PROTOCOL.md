@@ -664,7 +664,13 @@ A large image goes out in pieces of at most 16 chunks, with other packets betwee
                {"tS":600,"kind":"CAPTURE"},{"tS":900,"kind":"ECLIPSE_EXIT"},{"tS":1500,"kind":"AOS"}],
      "track":{"stepS":10,"samples":[[latDeg,lonDeg,altKm,speedKmS],...]},
      "power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,
-              "initialSocPct":80}}
+              "initialSocPct":80},
+     "keepState":true}
+
+`keepState` is optional and false when absent. True means that only the time changes: a craft that models its hardware goes on with its
+battery charge, temperatures, wheels and body rate, and keeps its attitude relative to its pointing target (the Earth and the flight
+direction for nadir, else the Sun and the orbit plane). Otherwise such a craft starts over: tumbling, with its initial charge. A craft
+without this field ignores it.
 
 `track` is optional. Sample i is the orbit position at mission second `i * stepS`; the flight side interpolates linearly (longitude the short way round the antimeridian). `tS` and `validForS` are simulated mission seconds from `startUtcMs`. `rate` is simulated seconds
 per real second. The flight side runs the schedule from its own monotonic clock starting at
@@ -692,7 +698,7 @@ Recorded after the simulator and the ground station ran together (the end-to-end
 - CAPTURE is asynchronous: `accepted` is sent at once, housekeeping and attitude continue with `captureState` 1 while the picture is taken, then `completed` (with the image id) or `rejected` reason 9 (hardware failure, also after a 10 s timeout) follows. A CAPTURE during a running capture is rejected with reason 6 (busy); a repeated commandId while it runs gets `accepted` with reason 5.
 - A duplicate commandId replays the stored final verification with reason 5 and the stored payload; the ground marks the command record duplicate and shows no second effect.
 - The restart of a flight program keeps the last 256 command ids; a replayed id after restart is a duplicate even though the mode returned to SAFE.
-- A new schedule resets mission time, power, contact and sun and keeps overrides and the recorder. Link mode travels only in the schedule, so changing it re-sends the schedule.
+- A new schedule resets mission time, power (unless `keepState`), contact and sun and keeps overrides and the recorder. Link mode travels only in the schedule, so changing it re-sends the schedule.
 - The ground derives contact from the freshest live housekeeping frame (at most 3 s old); older means NO SIGNAL and values are shown frozen with their age.
 - LIST_IMAGES completes with the last 255 images; the ground shows id, length, CRC-32 and capture time, and checks the CRC of a retrieved image against both the list and the chunk header.
 - The ground records every period in which the flight socket was down as a link gap and shows it in the operator view.
