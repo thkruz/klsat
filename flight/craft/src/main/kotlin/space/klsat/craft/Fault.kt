@@ -7,7 +7,7 @@ enum class Fault(val id: Int) {
     TORQUERS(4),
     PANEL_PX(5), PANEL_PY(6),
     HEATER_STUCK_OFF(7), HEATER_STUCK_ON(8),
-    /** The gyro reads a constant rate too much about body x. */
+    /** The main gyro reads a constant rate too much about body x. The spare one is not affected. */
     GYRO_DRIFT(9),
     /** Half of the cells are lost, with their charge. */
     BATTERY_HALF(10),

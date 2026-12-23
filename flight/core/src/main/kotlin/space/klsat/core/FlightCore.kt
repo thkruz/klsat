@@ -218,6 +218,7 @@ class FlightCore(
             "light" to config.hasLight, "pressure" to config.hasPressure, "proximity" to config.hasProximity,
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
             "imageRanges" to true, "pointing" to (vehicle?.canPoint == true),
+            "equipment" to vehicle?.equipment.orEmpty().mapIndexedNotNull { i, s -> (i + 1).takeIf { s != Equipment.NOT_FITTED } },
         ),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
@@ -516,6 +517,8 @@ class FlightCore(
         mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
         // The panels are what fills it again.
         if (vehicle?.canPoint == true) vehicle.setPointing(Pointing.SUN)
+        // A heater left on drains the battery; one left off lets it freeze, and a frozen battery takes no charge.
+        vehicle?.setEquipment(Equipment.HEATER, Equipment.HEATER_AUTO)
         log("low battery: NOMINAL to SAFE")
     }
 
@@ -595,7 +598,8 @@ class FlightCore(
         if (linkUp()) sendPacket(Packet.CraftStatus(clock.utcMs() - lagMs, false, v.wheelRpm, v.dipoleAm2, v.panelW, 2,
             Packet.CraftStatus.Control(v.controlMode, modeReason, v.sunAngleDeg),
             v.tempC?.let { Packet.CraftStatus.Thermal(it, v.heaterOn) },
-            if (v.tempC != null) Packet.CraftStatus.PointingState(v.pointing, v.nadirAngleDeg) else null))
+            if (v.tempC != null) Packet.CraftStatus.PointingState(v.pointing, v.nadirAngleDeg) else null,
+            if (v.tempC != null) vehicle.equipment else null))
     }
 
     private fun emitAttitude(now: Long, lagMs: Long) {
@@ -637,8 +641,15 @@ class FlightCore(
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
         val op = c.opcode
-        if (op !in 1..8 && !(op == Opcode.SET_FAULT && vehicle != null) && !(op == Opcode.SET_POINTING && vehicle?.canPoint == true)) return reject(id, Reason.UNKNOWN_OPCODE)
-        if (op <= 5 || op == Opcode.SET_POINTING) {
+        val known = when (op) {
+            in 1..8 -> true
+            Opcode.SET_FAULT -> vehicle != null
+            Opcode.SET_POINTING -> vehicle?.canPoint == true
+            Opcode.SET_EQUIPMENT -> vehicle?.equipment != null
+            else -> false
+        }
+        if (!known) return reject(id, Reason.UNKNOWN_OPCODE)
+        if (op <= 5 || op == Opcode.SET_POINTING || op == Opcode.SET_EQUIPMENT) {
             if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
             if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
         }
@@ -727,6 +738,14 @@ class FlightCore(
                 // Saving the battery comes first until it has recovered.
                 if (target in listOf(Pointing.OFF, Pointing.NADIR) && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setPointing(target)) return reject(id, Reason.BAD_ARGUMENTS)
+                verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
+            }
+            Opcode.SET_EQUIPMENT -> {
+                // args: u8 item, u8 setting, see Equipment. Not kept across restarts: a restarted craft has setting 0 everywhere.
+                if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
+                val item = c.args[0].toInt() and 0xFF; val setting = c.args[1].toInt() and 0xFF
+                if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
+                if (!vehicle!!.setEquipment(item, setting)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
             }
             Opcode.CLEAR_OVERRIDE -> {

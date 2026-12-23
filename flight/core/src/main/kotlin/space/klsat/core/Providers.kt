@@ -221,5 +221,9 @@ interface VehicleModel {
     val canPoint: Boolean get() = false
     /** Choose what to point at, one of [Pointing]; false for a target this craft cannot hold. */
     fun setPointing(target: Int): Boolean = false
+    /** Setting per item of [Equipment], [Equipment.NOT_FITTED] for what is missing; null for a craft without commanded equipment. */
+    val equipment: List<Int>? get() = null
+    /** Set one item of [Equipment]; false for an item this craft does not have or a setting it does not know. */
+    fun setEquipment(item: Int, setting: Int): Boolean = false
     fun status(): VehicleStatus
 }

@@ -35,6 +35,7 @@
   ]
  },
  "camera": { "boresight": [0, -1, 0], "up": [0, 0, 1], "fovDeg": 37, "widthPx": 1280, "heightPx": 720 },
+ "equipment": ["spareGyro", "cameraCover"],
  "sources": {
   "attitude": "auto",
   "gyro": "auto",

@@ -42,6 +42,8 @@ data class CraftProfile(
     val radio: RadioSpec? = null,
     /** Null leaves the simulated camera without a direction. */
     val camera: CameraSpec? = null,
+    /** Extra hardware to command: [SPARE_GYRO], [CAMERA_COVER]. */
+    val equipment: Set<String> = emptySet(),
 ) {
     /**
      * This craft with other sources: `camera=simulated,gyro=phone`, where `all` stands for every component the craft carries.
@@ -59,6 +61,9 @@ data class CraftProfile(
     }
 
     companion object {
+        const val SPARE_GYRO = "spareGyro"
+        const val CAMERA_COVER = "cameraCover"
+
         /** A profile shipped with the program, or null. */
         fun bundled(id: String): CraftProfile? =
             if (!Regex("[a-z0-9-]+").matches(id)) null
@@ -149,12 +154,14 @@ data class CraftProfile(
             require(axis.norm > 0) { "tumble axis is zero" }
             val r = vec(orbit["positionKm"], "positionKm")
             require(r.norm > Orbit.RE) { "orbit starts inside the Earth" }
+            val equipment = (o["equipment"] ?: emptyList<Any?>()).let { it as? List<*> ?: throw IllegalArgumentException("equipment must be a list") }.map { it.toString() }.toSet()
+            require((equipment - setOf(SPARE_GYRO, CAMERA_COVER)).isEmpty()) { "unknown equipment $equipment" }
             val id = o["id"] as? String ?: throw IllegalArgumentException("id missing")
             return CraftProfile(
                 id, o["displayName"] as? String ?: id, num(orbit["epochUtcMs"], "epochUtcMs").toLong(),
                 OrbitState(r, vec(orbit["velocityKmS"], "velocityKmS")), axis.unit(), num(tumble["rateDegS"], "rateDegS"), sources, vehicle(o),
                 (o["control"])?.let { control(obj(it, "control")) }, (o["lowBattery"])?.let { lowBattery(obj(it, "lowBattery")) },
-                (o["radio"])?.let { radio(obj(it, "radio")) }, (o["camera"])?.let { camera(obj(it, "camera")) },
+                (o["radio"])?.let { radio(obj(it, "radio")) }, (o["camera"])?.let { camera(obj(it, "camera")) }, equipment,
             )
         }
     }
