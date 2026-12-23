@@ -82,7 +82,8 @@ class ProceduresTest {
         // A standby that is out of numbers takes over, but not alone.
         done(otar(134))
         done(pdu(0x02, u16(134)))
-        done(rekey(0x16, 14, 134, 0xFFFF_FFFFL))
+        done(rekey(0x16, 14, 134))
+        link.association(14)!!.sequence = MAX_TC_NUMBER
         done(pdu(0x1B, u16(14) + gvc))
         refused(pdu(0x1E, u16(4)))
         refused(pdu(0x03, u16(130)))
@@ -94,6 +95,35 @@ class ProceduresTest {
         done(pdu(0x1B, u16(11) + gvc))
         refused(pdu(0x1E, u16(4)))
         refused(pdu(0x15, u16(11) + bytesOf(1, 4)))
+    }
+
+    @Test
+    fun noNumberInTheUpperHalf() {
+        done(otar(134, 135)); done(pdu(0x02, u16(134) + u16(135)))
+        for (spi in listOf(1, 2, 11, 12)) refused(pdu(0x1A, u16(spi) + bytesOf(1L shl 31, 12)))
+        for (spi in listOf(17, 18, 19, 27, 28, 29)) refused(pdu(0x2A, u16(spi) + bytesOf(1L shl 61, 12)))
+        for (spi in listOf(11, 12, 14)) refused(rekey(0x16, spi, 134, 1L shl 31))
+        refused(rekey(0x26, 27, 135, 1L shl 61))
+        done(pdu(0x1A, u16(1) + bytesOf((1L shl 31) - 1, 12)))
+        done(rekey(0x16, 14, 134, (1L shl 31) - 1)); done(rekey(0x26, 27, 135, (1L shl 61) - 1))
+        assertEquals(FrameStatus.OK, link.processTc(tcFrame(1, testKey(128), 1L shl 31)).status, "counting goes on")
+    }
+
+    /** A craft that stops right after a procedure has done it. */
+    @Test
+    fun everyProcedureIsStoredAtOnce() {
+        val tc = hexOrNull("40101000000102" + "0c0000fc0000ffffffffffffff" + "0400000014" + "0400000040")!!
+        link.processTc(tcFrame(99, testKey(128), 7)) // an alarm to reset
+        for (p in listOf(
+            otar(134, 135), pdu(0x02, u16(134)), pdu(0x02, u16(135)), rekey(0x16, 11, 134, 5), pdu(0x1B, u16(11) + bytesOf(channelId(SCID, 0, 0), 4)),
+            pdu(0x1E, u16(1)), pdu(0x19, u16(1)), pdu(0x03, u16(128)), pdu(0x14, u16(1)), pdu(0x11, u16(30) + tc),
+            pdu(0x1A, u16(2) + bytesOf(77, 12)), pdu(0x15, u16(2) + bytesOf(10, 4)), pdu(0x2A, u16(18) + bytesOf(9, 12)), pdu(0x37),
+        )) {
+            val before = store.map.getValue("sdls.state"); done(p); val after = store.map.getValue("sdls.state")
+            assertTrue(before != after, "${p.toHex()} is not stored"); assertEquals(after, snapshot(), p.toHex())
+        }
+        val restarted = LinkSecurity(SCID, store, testKeys)
+        assertTrue(restarted.keys.isActive(135)); assertEquals(FrameStatus.OK, restarted.processTc(tcFrame(11, testKey(40), 6)).status)
     }
 
     @Test

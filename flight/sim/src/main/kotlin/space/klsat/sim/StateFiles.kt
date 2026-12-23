@@ -1,0 +1,95 @@
+package space.klsat.sim
+
+import java.io.Closeable
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.util.Properties
+import space.klsat.core.KeyValueStore
+
+/** Another program has the file. */
+class StateInUse(message: String) : Exception(message)
+
+/** A properties file that belongs to this process until [close]. */
+private class StateFile(private val file: File, private val what: String) : Closeable {
+    private val lockFile = RandomAccessFile(File(file.path + ".lock"), "rw")
+    val isNew: Boolean
+    val props = Properties()
+
+    init {
+        val lock = try { lockFile.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+        if (lock == null) {
+            lockFile.close()
+            throw StateInUse("another simulator already runs $what in this folder (${file.path} is in use). Stop it, or start this one in another folder.")
+        }
+        isNew = !file.exists()
+        if (!isNew) try { file.inputStream().use { props.load(it) } } catch (e: Exception) { close(); throw e }
+    }
+
+    fun write() {
+        val tmp = File(file.path + ".tmp")
+        tmp.outputStream().use { props.store(it, null) }
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+    }
+
+    /** On the disk before it replaces the old file, and at no time is there no file: link security counts on it. */
+    fun writeForGood() {
+        val tmp = File(file.path + ".tmp")
+        FileOutputStream(tmp).use { props.store(it, null); it.fd.sync() }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        // The new name is in the directory, which Windows cannot open for this.
+        val folder = try { FileChannel.open(file.absoluteFile.parentFile.toPath(), StandardOpenOption.READ) } catch (_: IOException) { return }
+        folder.use { it.force(true) }
+    }
+
+    override fun close() = lockFile.close()
+}
+
+/**
+ * What one craft keeps in [folder]; every put is written through. The space link has its own file, named after the
+ * spacecraft ID because keys and numbers belong to that. Only this one is synced, so the craft without the link pays
+ * nothing for it. Both are locked: two simulators with the same keys and numbers would send the same IVs.
+ */
+class FileKeyValueStore(folder: File, craftId: String, scid: Int?) : KeyValueStore, Closeable {
+    private val craft: StateFile
+    private val link: StateFile?
+
+    init {
+        folder.mkdirs()
+        // The file that all craft shared before. It is read for a new state only, and it stays for the other craft.
+        val old = Properties()
+        File(folder, "kv.properties").let { if (it.exists()) it.inputStream().use(old::load) }
+        fun StateFile.take(names: (String) -> Boolean) { for (name in old.stringPropertyNames()) if (names(name)) props[name] = old.getProperty(name) }
+        val name = craftId.map { if (it.isLetterOrDigit() && it.code < 128 || it == '-') "$it" else "_%04x".format(it.code) }.joinToString("")
+        craft = StateFile(File(folder, "craft-$name.properties"), "craft $craftId")
+        try {
+            link = scid?.let { id ->
+                val hex = "%03x".format(id)
+                StateFile(File(folder, "link-$hex.properties"), "spacecraft ID 0x$hex").also { f ->
+                    if (f.isNew) f.take { it.startsWith("$LINK$hex.") }
+                    if (f.isNew && !f.props.isEmpty) f.writeForGood()
+                }
+            }
+            if (craft.isNew) { craft.take { !it.startsWith(LINK) }; if (!craft.props.isEmpty) craft.write() }
+        } catch (e: Exception) { craft.close(); throw e }
+    }
+
+    private fun fileOf(key: String) = if (link != null && key.startsWith(LINK)) link else craft
+
+    @Synchronized override fun getString(key: String): String? = fileOf(key).props.getProperty(key)
+    @Synchronized override fun putString(key: String, value: String) {
+        val file = fileOf(key)
+        file.props.setProperty(key, value)
+        if (file === craft) file.write() else file.writeForGood()
+    }
+
+    override fun close() { link?.close(); craft.close() }
+
+    private companion object { const val LINK = "link." }
+}

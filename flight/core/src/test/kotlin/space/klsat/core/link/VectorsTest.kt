@@ -188,7 +188,8 @@ class VectorsTest {
         val spi = c.int("spi")
         it.load(140 to c.oct("key"))
         it.run(created(create, spi))
-        it.run(pdu(tag or 0x06, u16(spi) + u16(140) + bytesOf(c.text("storedCounter").toLong(), 12)))
+        it.run(pdu(tag or 0x06, u16(spi) + u16(140) + bytesOf(0, 12)))
+        it.association(spi)!!.sequence = c.text("storedCounter").toLong() // the craft lets no command set one near the top
         if (c.has("window")) it.run(pdu(tag or 0x05, u16(spi) + bytesOf(c.int("window").toLong(), 4)))
         it.run(pdu(tag or 0x0B, u16(spi) + bytesOf(channelId(SCID, 0), 4)))
     }
@@ -204,6 +205,13 @@ class VectorsTest {
             assertContentEquals(sealed, Crypto.gcmSeal(c.oct("key"), c.oct("iv"), c.oct("plaintext"), c.oct("aad")), c.name)
             assertContentEquals(c.oct("plaintext"), Crypto.gcmOpen(c.oct("key"), c.oct("iv"), sealed, c.oct("aad")), c.name)
         }
+    }
+
+    @Test
+    fun trainingKeys() {
+        val list = security.list("trainingKeys")
+        assertEquals(6, list.size)
+        for (c in list) assertContentEquals(c.oct("key"), SpaceLinkConfig.trainingKeys(c.int("scid")).keys.single { it.id == c.int("keyId") }.bytes, c.name)
     }
 
     @Test

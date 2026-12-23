@@ -84,6 +84,8 @@ class FlightCore(
         const val MAX_IMAGE_RANGES = 32
         /** Pictures that may wait for the transmitter at once. */
         const val MAX_TRANSFERS = 4
+        /** 64 KiB, some 60 frames. */
+        private const val CHUNKS_AT_ONCE = 16
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
@@ -139,6 +141,10 @@ class FlightCore(
     private val frames: SpaceLink? get() = spaceLink?.takeIf { framesOn }
     /** The command being handled came as a plain packet beside the frames, and so does its answer go. */
     private var answerPlain = false
+    /** The number of the frame with the command being handled is not on disk. */
+    private var safeOnly = false
+    /** The recorder waits for a security association, and the log says so. */
+    private var playbackHeld = false
 
     // --- contact handshake and power save (decisions live in PowerSaveController) ---
     private var instruction: ContactInstruction? = null
@@ -169,7 +175,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && recorder.isNotEmpty()) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && recorder.isNotEmpty() && !playbackHeld) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -215,7 +221,7 @@ class FlightCore(
 
     init {
         bootCount = (((kv.getString(KEY_BOOT)?.toIntOrNull() ?: 0) + 1) and 0xFFFF)
-        kv.putString(KEY_BOOT, bootCount.toString())
+        store(KEY_BOOT, bootCount.toString())
         kv.getString(KEY_CMDS)?.lineSequence()?.forEach { line ->
             val p = line.split(':')
             if (p.size == 3) {
@@ -289,7 +295,7 @@ class FlightCore(
                 "paired" -> { missionId = o["missionId"] as? String; playbackAck = o["playbackAck"] == true
                     if (spaceLink != null && !framesOn && (o["link"] as? Number)?.toInt() == SpaceLinkConfig.VERSION) { framesOn = true; spaceLink.open(); log("space link: frames in use") }
                 }
-                "link_reset" -> resetLink(o)
+                "link_reset" -> spaceLink?.let { resetLink(it, o) } ?: log("ignored control link_reset")
                 "playback_ack" -> {
                     val apid = (o["apid"] as? Number)?.toInt()
                     if (apid != Apid.HOUSEKEEPING && apid != Apid.SENSORS) return log("ignored playback_ack for APID $apid")
@@ -325,18 +331,26 @@ class FlightCore(
         val up = link.receive(bytes, linkUp())
         for (raw in up.packets) {
             val c = try { PacketCodec.decode(raw).packet } catch (e: PacketException) { log("rejected packet: ${e.message}"); continue }
-            if (c is Packet.Command) handleCommand(c)
+            safeOnly = up.safeOnly
+            try { if (c is Packet.Command) handleCommand(c) } finally { safeOnly = false }
         }
         for (pdu in up.securityReplies) sendPacket(Packet.SecurityReply(clock.utcMs(), false, pdu))
     }
 
     /** The simulator's way out when one side lost its keys or numbers. It is no transmission and works out of contact. */
-    private fun resetLink(o: Map<*, *>) {
-        val from = (o["tcNumbersFrom"] as? Map<*, *>)?.entries?.associate { (k, v) -> (k as String).toInt() to (v as Number).toLong() }
-            ?: return log("ignored link_reset without tcNumbersFrom")
-        val next = spaceLink?.reset(KeyFile.parse(Json.write(o["keys"])), from) ?: return log("ignored link_reset: not allowed on this craft")
+    private fun resetLink(link: SpaceLink, o: Map<*, *>) {
+        fun answer(ok: Boolean, vararg more: Pair<String, Any>) = sink.sendText(Json.write(linkedMapOf("type" to "link_reset_ack", "ok" to ok) + more))
+        val next = try {
+            val from = (o["tcNumbersFrom"] as? Map<*, *>)?.entries?.associate { (k, v) -> (k as? String)?.toIntOrNull() to (v as? Number)?.toLong() }.orEmpty()
+            link.reset({ KeyFile.parse(Json.write(o["keys"])) }, from.entries.mapNotNull { (k, v) -> if (k != null && v != null) k to v else null }.toMap())
+        } catch (e: Exception) {
+            // The texts of these two are ours and hold no key; that of any other could quote the message.
+            val reason = e.message?.takeIf { e.javaClass == IllegalArgumentException::class.java || e.javaClass == IllegalStateException::class.java } ?: "malformed message"
+            log("link_reset refused: $reason")
+            return answer(false, "reason" to reason)
+        }
         log("link security resynchronized, TC numbers from $next")
-        sink.sendText(Json.write(linkedMapOf("type" to "link_reset_ack", "tcNumbersFrom" to next.mapKeys { it.key.toString() })))
+        answer(true, "tcNumbersFrom" to next.mapKeys { it.key.toString() })
     }
 
     /** Advance the core to monotonic time [nowMonoMs]. Call at least every ~100 ms. */
@@ -352,7 +366,7 @@ class FlightCore(
         sendTransfers(now)
         pollBattery()
         checkBattery(now)
-        if (linkUp() && recorder.isNotEmpty()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
+        if (linkUp() && recorder.isNotEmpty() && canPlayBack()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
         if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
         while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); emitCraftStatus(lag); nextHk += HK_PERIOD_MS }
         if (attPeriodMs == 0L) nextAtt = now
@@ -361,6 +375,14 @@ class FlightCore(
         if (nextGps < 0 || now - nextGps > 5 * GPS_PERIOD_MS) nextGps = now
         while (now >= nextGps) { emitGps(now - nextGps); nextGps += GPS_PERIOD_MS }
         frames?.endOfTick()
+    }
+
+    /** Recorded frames stay in the recorder while the space link cannot carry them. */
+    private fun canPlayBack(): Boolean {
+        val can = frames?.ready(SpaceLink.PLAYBACK) != false
+        if (!can && !playbackHeld) log("recorder playback failed: no working security association on virtual channel ${SpaceLink.PLAYBACK}, the frames are kept")
+        playbackHeld = !can
+        return can
     }
 
     // ---------------- GPS receiver (APID 10) ----------------
@@ -700,10 +722,13 @@ class FlightCore(
         if (stage != Stage.ACCEPTED) remember(id, Final(stage, payload))
     }
 
+    /** A value that cannot be stored must not stop the command that changes it. */
+    private fun store(key: String, value: String) { try { kv.putString(key, value) } catch (e: Exception) { log("$key not stored: ${e.javaClass.simpleName}") } }
+
     private fun remember(id: Long, f: Final) {
         cmdLog.remove(id); cmdLog[id] = f
         while (cmdLog.size > CMD_HISTORY) cmdLog.remove(cmdLog.keys.first())
-        kv.putString(KEY_CMDS, cmdLog.entries.joinToString("\n") { "${it.key}:${it.value.stage}:${hex(it.value.payload)}" })
+        store(KEY_CMDS, cmdLog.entries.joinToString("\n") { "${it.key}:${it.value.stage}:${hex(it.value.payload)}" })
     }
 
     private fun reject(id: Long, reason: Int) = verify(id, Stage.REJECTED, reason)
@@ -720,6 +745,8 @@ class FlightCore(
             sendPacket(Packet.Verification(clock.utcMs(), false, id, it.stage, Reason.DUPLICATE, it.payload)); return
         }
         val op = c.opcode
+        // Sent again after a restart the frame would count a second time. SAFE twice does no harm.
+        if (safeOnly && !(op == Opcode.SET_MODE && c.args.size == 1 && c.args[0].toInt() == 0)) return reject(id, Reason.HARDWARE_FAILURE)
         val known = when (op) {
             in 1..8 -> true
             Opcode.SET_FAULT -> vehicle != null
@@ -748,8 +775,8 @@ class FlightCore(
                 // SAFE again changes nothing about why the craft is there.
                 if (!(m == 0 && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow())) modeReason = ModeReason.COMMAND
                 mode = m
-                if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
-                kv.putString(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
+                if (interval != null) { engineeringIntervalS = interval; store(KEY_ENG_INTERVAL, interval.toString()) }
+                store(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
                 refreshModel()
                 verify(id, Stage.COMPLETED, 0)
             }
@@ -795,7 +822,7 @@ class FlightCore(
                 if (rx > 1 || real > 1) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0)
                 gpsReceiverEnabled = rx == 1; gpsRealCoordinates = real == 1
-                kv.putString(KEY_GPS_RECEIVER, rx.toString()); kv.putString(KEY_GPS_REAL, real.toString())
+                store(KEY_GPS_RECEIVER, rx.toString()); store(KEY_GPS_REAL, real.toString())
                 updateGps()
                 verify(id, Stage.COMPLETED, 0)
             }
@@ -846,15 +873,18 @@ class FlightCore(
      * Send what the transmitter has time for. A craft with a radio sends chunks at its bit rate, in real seconds; without
      * one, or in ENGINEERING, everything goes at once. Out of contact the rest is dropped: the ground asks again for what
      * it misses. Telemetry between the chunks is not counted. With frames in use the bit rate is that of the frames, so
-     * packet headers, security fields and the fill of the last frame take their time too.
+     * packet headers, security fields and the fill of the last frame take their time too. Frames cost computing time, so
+     * with them only [CHUNKS_AT_ONCE] go in one call, and the next tick goes on: other callers get the core in between.
      */
     private fun sendTransfers(now: Long) {
+        var left = if (frames != null) CHUNKS_AT_ONCE else Int.MAX_VALUE
         while (true) {
             val t = transfers.firstOrNull() ?: return
             if (!linkUp()) { transfers.removeFirst(); reject(t.commandId, Reason.NO_CONTACT); continue }
+            if (frames?.ready(SpaceLink.IMAGES) == false) { transfers.removeFirst(); reject(t.commandId, Reason.HARDWARE_FAILURE); continue }
             val paced = config.radio != null && linkMode == LinkMode.MISSION
             while (t.next < t.wanted.size) {
-                if (paced && transmitterFreeAt > now) return
+                if ((paced && transmitterFreeAt > now) || left-- == 0) return
                 val k = t.wanted[t.next++]; val from = k * PacketCodec.MAX_CHUNK
                 val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
                 val link = frames; val sentBefore = link?.framesSent ?: 0L

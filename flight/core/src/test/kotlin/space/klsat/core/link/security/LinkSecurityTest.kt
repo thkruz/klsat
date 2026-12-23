@@ -83,6 +83,7 @@ class LinkSecurityTest {
         assertEquals("c91234ff", link.fsr().toHex())
         send(0x102)
         assertEquals("c8000102", link.fsr().toHex(), "flags clear, alarm stays")
+        link.close()
         assertEquals("c8", LinkSecurity(SCID, store, testKeys).fsr().toHex().take(2), "alarm survives a restart")
         link.handle(pdu(0x37))
         assertEquals("c0000102", link.fsr().toHex())
@@ -243,9 +244,102 @@ class LinkSecurityTest {
             assertFalse(e.message!!.contains("8080") || e.message!!.contains("8181"), e.message)
             assertNull(e.cause)
         }
-        val damaged = MemoryStore().apply { map["sdls.state"] = "{$secret" }
-        val e = assertFailsWith<IllegalStateException> { LinkSecurity(SCID, damaged, testKeys) }
-        assertFalse(e.message!!.contains(secret))
-        assertNull(e.cause)
+    }
+
+    private fun first(n: Long) = listOf(1, 2, 4).associateWith { n }
+    private fun file(octet: (Int) -> Int) = KeyFile.parse(testKeyText(octet = octet))
+    private val fresh get() = file { it + 60 }
+
+    @Test
+    fun aResetWithNewKeysStartsTheNumbersAgain() {
+        link.handle(pdu(0x15, u16(1) + bytesOf(MAX_TC_NUMBER, 4))); assertNull(link.lastRefusal)
+        assertEquals(FrameStatus.OK, send(MAX_TC_NUMBER))
+        assertFailsWith<IllegalArgumentException>("numbers of an old key only go forward") { link.reset(file { if (it in 131..133) it + 60 else it }, first(1)) }
+        // The used up octets under the key ID of SAFE.
+        assertFailsWith<IllegalArgumentException> { link.reset(file { if (it == 130) 128 else it + 60 }, first(1)) }
+        assertFailsWith<IllegalArgumentException> { link.reset(fresh, first(1) + (4 to (1L shl 31))) }
+        link.reset(fresh, first(1))
+        assertEquals(FrameStatus.OK, link.processTc(tcFrame(1, testKey(188), 1)).status)
+        assertEquals(FrameStatus.OK, link.processTc(tcFrame(4, testKey(190), 1, vcid = 1)).status)
+        // The same key again keeps its number, also after a restart.
+        LinkSecurity(SCID, store, testKeys).run {
+            reset(file { if (it in 131..133) it + 30 else it + 60 }, first(1))
+            assertEquals(mapOf(1 to 2L, 2 to 1L, 4 to 2L, 11 to 1L, 12 to 1L, 14 to 1L), nextTcNumbers())
+        }
+    }
+
+    @Test
+    fun aDamagedStateBlocksTheLinkUntilAReset() {
+        send(5); link.applyTm(tmHeader(0), ByteArray(1))
+        val good = store.map.getValue("sdls.state")
+        for (text in listOf("", "7", "{${testKey(128).toHex()}", good.dropLast(40), good.replace("\"sas\"", "\"x\""), good.replace("\"version\":2", "\"version\":3"))) {
+            val disk = MemoryStore().apply { map["sdls.state"] = text }
+            val l = LinkSecurity(SCID, disk, testKeys)
+            assertTrue(l.blocked && l.damaged)
+            assertNull(l.applyTm(tmHeader(0), ByteArray(1))); assertFalse(l.canSend(0))
+            for ((spi, key) in listOf(1 to 128, 4 to 130)) assertEquals(FrameStatus.BAD_SPI, l.processTc(tcFrame(spi, testKey(key), 6, vcid = if (spi == 4) 1 else 0)).status)
+            l.close()
+            assertEquals(text, disk.map["sdls.state"], "it stays as it is")
+            assertFailsWith<IllegalArgumentException>("numbers of the first keys are lost") { l.reset(testKeys, first(9)) }
+            assertFailsWith<IllegalArgumentException> { l.reset(file { if (it == 129) it else it + 60 }, first(9)) }
+            l.reset(fresh, first(9))
+            assertEquals(FrameStatus.OK, l.processTc(tcFrame(4, testKey(190), 9, vcid = 1)).status)
+            assertNotNull(l.applyTm(tmHeader(0), ByteArray(1)))
+            assertFalse(LinkSecurity(SCID, disk, testKeys).blocked)
+        }
+    }
+
+    @Test
+    fun aResetThatIsNotStoredChangesNothing() {
+        send(5); val before = store.map.getValue("sdls.state")
+        store.fails = true
+        assertFailsWith<IllegalStateException> { link.reset(fresh, first(1)) }
+        store.fails = false
+        assertEquals(FrameStatus.OK, send(6)); assertNotNull(link.applyTm(tmHeader(0), ByteArray(1)))
+        assertEquals(FrameStatus.BAD_MAC, link.processTc(tcFrame(1, testKey(188), 7)).status)
+        assertFalse(testKey(188).toHex() in store.map.getValue("sdls.state")); assertTrue(testKey(128).toHex() in before)
+        link.reset(fresh, first(1)) // and is not refused as used
+    }
+
+    @Test
+    fun forgedFramesCauseNoWrite() {
+        send(1); val before = store.writes
+        repeat(50) { link.processTc(tcFrame(1, testKey(99), it.toLong())); link.processTc(tcFrame(it, testKey(128), 1)); send(1) }
+        assertEquals(before, store.writes)
+        link.close(); link.close()
+        assertEquals(before + 1, store.writes, "one for the alarm")
+    }
+
+    @Test
+    fun aNumberThatIsNotOnDiskIsReported() {
+        assertTrue(link.processTc(tcFrame(1, testKey(128), 1)).stored)
+        store.fails = true
+        val r = link.processTc(tcFrame(1, testKey(128), 2))
+        assertTrue(r.status == FrameStatus.OK && !r.stored)
+        store.fails = false
+        assertTrue(link.processTc(tcFrame(1, testKey(128), 3)).stored)
+    }
+
+    /** The first form of the saved state counted by SPI, and its first keys were the same for all craft. */
+    @Test
+    fun anOlderStateIsRead() {
+        send(700); link.applyTm(tmHeader(0), ByteArray(1))
+        val old = store.map.getValue("sdls.state").replace("\"version\":2", "\"version\":1")
+            .replace(Regex("\"tcPeaks\":\\{[^}]*}"), "\"tcPeaks\":{\"1\":900,\"2\":0,\"4\":0,\"11\":0,\"12\":0,\"14\":0}")
+        assertTrue("900" in old)
+        val same = LinkSecurity(SCID, MemoryStore().apply { map["sdls.state"] = old }, testKeys)
+        assertEquals(FrameStatus.BAD_SEQUENCE, send(700, same)); assertEquals(4098, iv(same.applyTm(tmHeader(0), ByteArray(1))!!))
+        same.reset(file { if (it in 131..133) it + 60 else it }, first(1)); assertEquals(901, same.nextTcNumbers()[1])
+        val other = LinkSecurity(SCID, MemoryStore().apply { map["sdls.state"] = old }, fresh)
+        assertEquals(FrameStatus.OK, other.processTc(tcFrame(1, testKey(188), 1)).status)
+        assertEquals(1, iv(other.applyTm(tmHeader(0), ByteArray(1))!!))
+    }
+
+    @Test
+    fun firstSessionKeysMustBeActive() {
+        for (state in listOf("pre-active", "deactivated")) for (id in 128..133) {
+            val hex = testKey(id).toHex()
+            assertFailsWith<IllegalArgumentException>("$id $state") { KeyFile.parse(testKeyText().replace("\"active\",\"hex\":\"$hex", "\"$state\",\"hex\":\"$hex")) }
+        }
     }
 }

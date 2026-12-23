@@ -7,8 +7,11 @@ import space.klsat.core.KeyValueStore
 
 enum class FrameStatus { OK, BAD_SPI, BAD_MAC, BAD_SEQUENCE }
 
-/** [data] is the frame data field, only when [status] is OK. */
-class TcResult(val status: FrameStatus, val spi: Int, val sequence: Long, val data: ByteArray?)
+/**
+ * [data] is the frame data field, only when [status] is OK. [stored] false: the sequence number is not on disk, so after
+ * a restart the craft would take the same frame again.
+ */
+class TcResult(val status: FrameStatus, val spi: Int, val sequence: Long, val data: ByteArray?, val stored: Boolean = true)
 
 class SecurityEvent(val code: Int, val spi: Int, val number: Long) {
     companion object {
@@ -22,11 +25,17 @@ class SecurityEvent(val code: Int, val spi: Int, val number: Long) {
 /** TM counters are saved this far ahead (design section 4). */
 const val TM_SAVE_AHEAD = 4096L
 internal const val MAX_TC_NUMBER = 0xFFFF_FFFFL
+
+/** A number may be set only in the lower half of its range, so that an association never runs out at once. */
+internal const val MAX_TC_SET = MAX_TC_NUMBER / 2
+internal const val MAX_TM_SET = (1L shl 61) - 1
 internal const val LOG_CAPACITY = 64
 private const val STORE_KEY = "sdls.state"
+private const val STATE_VERSION = 2
 
 private val UPLINK_SPIS = setOf(1, 2, 4)
-private val DOWNLINK_KEYS = listOf(131, 132, 133)
+private val UPLINK_KEYS = 128..130
+private val DOWNLINK_KEYS = 131..133
 
 private const val TC_PRIMARY = 5
 private const val TC_SECURITY_HEADER = 6 // SPI 2, sequence number 4 (355.0 E2.2)
@@ -41,7 +50,7 @@ private const val TM_SECURITY_HEADER = 14 // SPI 2, IV 12 (355.0 E1.2)
 class LinkSecurity(
     val scid: Int,
     private val store: KeyValueStore,
-    firstKeys: KeyFile,
+    private val firstKeys: KeyFile,
     internal val random: (Int) -> ByteArray = { n -> ByteArray(n).also { SecureRandom().nextBytes(it) } },
 ) {
     val keys = KeyStore()
@@ -56,8 +65,8 @@ class LinkSecurity(
     private val ivUsed = mutableMapOf<String, Long>()
     internal var startCounter = 0L
 
-    /** Highest TC number each SPI ever took, also of SAs that expired or were deleted. */
-    private val tcPeaks = sortedMapOf<Int, Long>()
+    /** Highest TC number ever taken with each key, by fingerprint. Kept across resets. */
+    private val tcPeaks = sortedMapOf<String, Long>()
 
     /** Fingerprints of all keys ever held, also of replaced and destroyed ones. */
     private val held = sortedSetOf<String>()
@@ -77,6 +86,12 @@ class LinkSecurity(
     private var lastNumber = 0L
 
     /** Why the last extended procedure PDU was refused, or null. */
+    /** The saved state could not be read; [blocked] is set too. */
+    var damaged = false
+        private set
+
+    private var unsaved = false
+
     var lastRefusal: String? = null
         internal set
 
@@ -104,19 +119,27 @@ class LinkSecurity(
     internal fun lastIv(key: Key?): Long = key?.let { ivUsed[it.fingerprint] } ?: 0L
 
     /**
-     * First keys and SAs again. [tcNumbersFrom] has the first number that each uplink SPI takes; one that is not past
-     * what the craft took before is raised to that. TM keys must be new, because the IVs of an old one may be used up.
+     * First keys and SAs again. [tcNumbersFrom] has the first number that each uplink SPI takes. With a new key that
+     * number counts; with one that the craft had before, a number that is not past the old ones is raised to that.
+     * TM keys must be new, because the IVs of an old one may be used up. A refused reset throws
+     * [IllegalArgumentException], one that could not be stored [IllegalStateException], and both change nothing.
      */
     fun reset(freshKeys: KeyFile, tcNumbersFrom: Map<Int, Long>) {
         val missing = UPLINK_SPIS - tcNumbersFrom.keys
         require(missing.isEmpty()) { "no TC number for SPI $missing" }
-        require(tcNumbersFrom.values.all { it in 1..MAX_TC_NUMBER - TC_WINDOW }) { "TC number range" }
-        for (id in DOWNLINK_KEYS) {
-            val key = freshKeys.keys.first { it.id == id }
-            require(!wasHeld(key)) { "TM key $id is not new" }
+        require(tcNumbersFrom.values.all { it in 1..MAX_TC_SET }) { "TC number range" }
+        for (key in freshKeys.keys) when (key.id) {
+            in DOWNLINK_KEYS -> require(!wasHeld(key)) { "TM key ${key.id} is not new" }
+            in UPLINK_KEYS -> {
+                // With a damaged state nobody knows what was taken with an old key.
+                require(!damaged || !wasHeld(key)) { "TC key ${key.id} is not new, and the saved numbers are damaged" }
+                require((tcPeaks[key.fingerprint] ?: 0L) <= MAX_TC_SET) { "TC key ${key.id} is used up, it needs a new one" }
+            }
         }
+        val undo = snapshot()
         install(freshKeys, tcNumbersFrom)
         blocked = false
+        damaged = false
         alarm = false
         badSequence = false
         badMac = false
@@ -124,7 +147,27 @@ class LinkSecurity(
         lastSpi = 0
         lastNumber = 0
         lastRefusal = null
-        save()
+        if (!save()) {
+            undo()
+            throw IllegalStateException("the new state could not be stored")
+        }
+    }
+
+    /** What a reset replaces. The keys and SAs of [install] are new objects, so the old ones are still whole. */
+    private fun snapshot(): () -> Unit {
+        val oldKeys = keys.all(); val oldTable = table.toMap(); val oldDeleted = deletedSpis.toSet(); val oldHeld = held.toSet()
+        val oldPeaks = tcPeaks.toMap(); val numbers = listOf(startCounter, lastNumber); val spi = lastSpi
+        val flags = listOf(trainingKeys, blocked, damaged, alarm, badSequence, badMac, badSa)
+        return {
+            keys.clear(); oldKeys.forEach(keys::put)
+            table.clear(); table.putAll(oldTable)
+            deletedSpis.clear(); deletedSpis.addAll(oldDeleted)
+            held.clear(); held.addAll(oldHeld)
+            tcPeaks.clear(); tcPeaks.putAll(oldPeaks)
+            startCounter = numbers[0]; lastNumber = numbers[1]; lastSpi = spi
+            trainingKeys = flags[0]; blocked = flags[1]; damaged = flags[2]; alarm = flags[3]
+            badSequence = flags[4]; badMac = flags[5]; badSa = flags[6]
+        }
     }
 
     private fun install(file: KeyFile, tcFrom: Map<Int, Long>) {
@@ -136,8 +179,8 @@ class LinkSecurity(
         startCounter = 0
         fun add(spi: Int, uplink: Boolean, keyId: Int?, vcid: Int, mapId: Int) {
             val sa = SecurityAssociation(spi, uplink)
-            if (uplink) sa.sequence = maxOf((tcFrom[spi] ?: 1L) - 1, tcPeaks[spi] ?: 0L)
             if (keyId != null) {
+                if (uplink) sa.sequence = maxOf((tcFrom[spi] ?: 1L) - 1, tcPeaks[keys[keyId]!!.fingerprint] ?: 0L)
                 sa.keyId = keyId
                 sa.keyPrint = keys[keyId]!!.fingerprint
                 sa.state = SaState.OPERATIONAL
@@ -184,13 +227,13 @@ class LinkSecurity(
         badSequence = status == FrameStatus.BAD_SEQUENCE
         if (status == FrameStatus.OK) {
             sa!!.sequence = number
-            save()
-            return TcResult(status, spi, number, frame.copyOfRange(TC_DATA_AT, frame.size - Crypto.MAC_BYTES))
+            val stored = save()
+            return TcResult(status, spi, number, frame.copyOfRange(TC_DATA_AT, frame.size - Crypto.MAC_BYTES), stored)
         }
-        val first = !alarm
+        // Anybody can send such a frame, so it causes no write. The alarm goes to the disk with the next one.
+        if (!alarm) unsaved = true
         alarm = true
         record(status.ordinal, spi, number)
-        if (first) save()
         return TcResult(status, spi, number, null)
     }
 
@@ -268,22 +311,31 @@ class LinkSecurity(
     /** One extended procedure command PDU; returns the reply PDUs. A refused PDU changes no key or SA. */
     fun handle(pdu: ByteArray): List<ByteArray> = Procedures(this).handle(pdu)
 
+    /** A procedure that is not carried out because the number of its frame is not on disk. */
+    internal fun refused(frame: TcResult) = record(SecurityEvent.PROCEDURE_REFUSED, frame.spi, frame.sequence)
+
     internal fun record(code: Int, spi: Int, number: Long) {
         if (log.size == LOG_CAPACITY) log.removeFirst()
         log.addLast(SecurityEvent(code, spi, number))
     }
 
+    /** Stores an alarm that is not on disk yet. */
+    fun close() { if (unsaved && !blocked) save() }
+
     /** False when the store could not write. */
     internal fun save(): Boolean {
-        for (sa in table.values) if (sa.uplink) tcPeaks[sa.spi] = maxOf(sa.sequence, tcPeaks[sa.spi] ?: 0L)
+        for (sa in table.values) if (sa.uplink && sa.keyId != null) {
+            val print = sa.keyPrint ?: continue
+            tcPeaks[print] = maxOf(sa.sequence, tcPeaks[print] ?: 0L)
+        }
         val text = Json.write(
                 mapOf(
-                    "version" to 1,
+                    "version" to STATE_VERSION,
                     "training" to trainingKeys,
                     "alarm" to alarm,
                     "startCounter" to startCounter,
                     "iv" to ivBounds.toMap(),
-                    "tcPeaks" to tcPeaks.mapKeys { it.key.toString() },
+                    "tcPeaks" to tcPeaks.toMap(),
                     "held" to held.toList(),
                     "deleted" to deletedSpis.toList(),
                     "keys" to keys.all().map { mapOf("id" to it.id, "state" to it.state.wire, "hex" to it.bytes.toHex()) },
@@ -296,15 +348,16 @@ class LinkSecurity(
                     },
                 ),
         )
-        return try { store.putString(STORE_KEY, text); true } catch (_: Exception) { false }
+        return try { store.putString(STORE_KEY, text); unsaved = false; true } catch (_: Exception) { false }
     }
 
     private fun restore(text: String) {
-        // Starting over from the first keys would reopen replay and reuse IVs, so a damaged state stops here.
+        // Starting over from the first keys would reopen replay and reuse IVs, so a damaged state blocks the link.
         try {
             val root = Json.parse(text) as Map<*, *>
             fun Any?.long() = (this as Number).toLong()
-            check(root["version"].long() == 1L)
+            val version = root["version"].long()
+            check(version in 1..STATE_VERSION)
             trainingKeys = root["training"] as Boolean
             alarm = root["alarm"] as Boolean
             startCounter = root["startCounter"].long()
@@ -313,8 +366,15 @@ class LinkSecurity(
                 ivBounds[k as String] = v.long()
                 ivUsed[k] = v.long()
             }
-            for ((k, v) in root["tcPeaks"] as Map<*, *>) tcPeaks[(k as String).toInt()] = v.long()
             for (e in root["held"] as List<*>) held.add(e as String)
+            // Version 1 began with keys that all craft shared and counted by SPI. New first keys replace the shared ones.
+            if (version == 1L && firstKeys.keys.none { it.id in DOWNLINK_KEYS && wasHeld(it) }) {
+                install(firstKeys, emptyMap())
+                save()
+                return
+            }
+            val peaks = root["tcPeaks"] as Map<*, *>
+            if (version > 1L) for ((k, v) in peaks) tcPeaks[k as String] = v.long()
             for (e in root["keys"] as List<*>) {
                 val m = e as Map<*, *>
                 val state = KeyState.of(m["state"] as String)!!
@@ -331,6 +391,7 @@ class LinkSecurity(
                 sa.lastDirective = (m["last"] as Number?)?.toInt()
                 sa.startOrder = m["order"].long()
                 sa.keyPrint = m["print"] as String?
+                if (version == 1L && sa.uplink) sa.keyPrint?.let { tcPeaks[it] = maxOf(sa.sequence, peaks["${sa.spi}"].long()) }
                 val key = sa.keyId?.let { keys[it] }
                 if (sa.keyId != null && key?.state != KeyState.DESTROYED && key?.fingerprint != sa.keyPrint) blocked = true
                 // A downlink SA goes on from the saved bound of its key, past anything it may have sent.
@@ -338,7 +399,12 @@ class LinkSecurity(
                 table[sa.spi] = sa
             }
         } catch (e: Exception) {
-            throw IllegalStateException("saved link security state is damaged")
+            // What could be read of used keys and numbers stays, for the checks of a reset. Without them no numbers are known.
+            keys.clear()
+            table.clear()
+            for (k in firstKeys.keys) held.add(k.fingerprint)
+            damaged = true
+            blocked = true
         }
     }
 }

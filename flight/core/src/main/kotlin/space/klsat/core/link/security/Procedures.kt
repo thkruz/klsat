@@ -80,7 +80,7 @@ internal class Procedures(private val ls: LinkSecurity) {
 
     private fun keyManagement(id: Int, data: ByteArray): ByteArray? = when (id) {
         OTAR -> otar(data)
-        ACTIVATE -> transition(data, KeyState.PRE_ACTIVE, ls.keys::activate)
+        ACTIVATE -> transition(data, KeyState.PRE_ACTIVE, ls.keys::activate).also { ls.save() }
         DEACTIVATE -> safely { transition(data, KeyState.ACTIVE, ls.keys::deactivate) }
         VERIFY -> verify(data)
         else -> refuse("procedure not supported")
@@ -251,11 +251,11 @@ internal class Procedures(private val ls: LinkSecurity) {
     private fun notReused(sa: SecurityAssociation, key: Key?, n: Long) =
         need(sa.uplink || (n >= sa.sequence && n >= ls.lastIv(key)), "SA ${sa.spi}: a TM number only goes forward")
 
-    /** A 96-bit right-justified field (D5.4, D5.6). Numbers beyond 32 bits (TC) or 62 bits (TM) are refused. */
+    /** A 96-bit right-justified field (D5.4, D5.6). Numbers in the upper half of 32 bits (TC) or 62 bits (TM) are refused. */
     private fun number(uplink: Boolean, field: ByteArray, at: Int): Long {
         need(field.uint(at, 4) == 0L, "sequence number too large")
         val v = field.uint(at + 4, 8)
-        need(v >= 0 && v <= (if (uplink) MAX_TC_NUMBER else 1L shl 62), "sequence number too large")
+        need(v >= 0 && v <= (if (uplink) MAX_TC_SET else MAX_TM_SET), "sequence number too large")
         return v
     }
 
@@ -331,6 +331,7 @@ internal class Procedures(private val ls: LinkSecurity) {
         need(window > 0, "window of zero")
         val sa = SecurityAssociation(spi, uplink)
         sa.sequence = if (uplink) rest.uint(before.size, 4) else number(false, rest, before.size)
+        need(sa.sequence <= if (uplink) MAX_TC_SET else MAX_TM_SET, "sequence number too large")
         sa.window = window
         sa.lastDirective = CREATE
         ls.table[spi] = sa

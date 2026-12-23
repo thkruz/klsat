@@ -1566,5 +1566,55 @@
    },
    "ocf": "c9fffeff"
   }
+ ],
+ "trainingKeys": [
+  {
+   "name": "training-keys-a1-1",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 1,
+   "key": "1741499b4068cc411c1d1aaa4ccf38dd26ffd07cadbc1d74ecf0e913136a6827"
+  },
+  {
+   "name": "training-keys-a1-128",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 128,
+   "key": "da79152d83d39d52211eb560781e426f20c3f4475451e6d7e3827a766516a994"
+  },
+  {
+   "name": "training-keys-a1-133",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 161,
+   "keyId": 133,
+   "key": "11ba5feb61914cf52c24dc01daf3a1ab8829754d9cfde7de67563be9cee29ac8"
+  },
+  {
+   "name": "training-keys-a2-1",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 1,
+   "key": "a73a405063003a0b9035128b2623b5446598a1efe372596fa69beb7ef2ce9732"
+  },
+  {
+   "name": "training-keys-a2-128",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 128,
+   "key": "443fe44ea653c86869853bd3b15143e2df26f6860d0338731008a3a2ba2548d7"
+  },
+  {
+   "name": "training-keys-a2-133",
+   "source": "own code: SHA-256 of the ASCII label, scid and key ID as 16 bits each, and the common training key",
+   "label": "KLGS-PUBLIC-TRAINING-KEY",
+   "scid": 162,
+   "keyId": 133,
+   "key": "474a184c015bab2daef0b2d2d174a88089dd481d62b03a33c1daa880a4a7e5b1"
+  }
  ]
 }

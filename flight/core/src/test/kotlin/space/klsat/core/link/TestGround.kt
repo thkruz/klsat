@@ -48,6 +48,8 @@ class TestGround(val scid: Int = SpaceLinkConfig.KLSAT_1, key: (Int) -> ByteArra
     val sas = hashMapOf(1 to 128, 2 to 129, 4 to 130, 17 to 131, 18 to 132, 19 to 133)
     val lastTc = HashMap<Int, Long>()
     var vs = 0
+    /** Frames may get lost. Otherwise a jump in a frame count is an error. */
+    var gaps = false
     /** For command numbers. */
     var nextId = 100L
     private var bd = 0
@@ -104,8 +106,10 @@ class TestGround(val scid: Int = SpaceLinkConfig.KLSAT_1, key: (Int) -> ByteArra
         fun u8(i: Int) = f[i].toInt() and 0xFF
         assertEquals(0, Crc16.compute(f)); assertEquals(scid, (u8(0) shl 4) or (u8(1) ushr 4))
         val vc = (u8(1) ushr 1) and 7; val fhp = ((u8(4) and 7) shl 8) or u8(5)
-        frames.lastOrNull()?.let { assertEquals((it.mc + 1) and 0xFF, u8(2), "master channel count") }
-        frames.lastOrNull { it.vc == vc }?.let { assertEquals((it.vcCount + 1) and 0xFF, u8(3), "count of VC $vc") }
+        // Frames were lost on the way, so an open packet cannot be completed.
+        if (gaps) { if (frames.lastOrNull { it.vc == vc }?.let { (it.vcCount + 1) and 0xFF != u8(3) } == true) partial.remove(vc) }
+        else frames.lastOrNull()?.let { assertEquals((it.mc + 1) and 0xFF, u8(2), "master channel count") }
+        if (!gaps) frames.lastOrNull { it.vc == vc }?.let { assertEquals((it.vcCount + 1) and 0xFF, u8(3), "count of VC $vc") }
         val ocf = f.copyOfRange(1109, 1113)
         val r = if (vc == 7) { assertEquals(0x7FE, fhp); Received(vc, u8(2), u8(3), ocf, null, f.copyOfRange(6, 1109)) } else {
             val spi = (u8(6) shl 8) or u8(7); val iv = f.copyOfRange(8, 20)
@@ -153,9 +157,12 @@ class LinkRig(
     val raw = ArrayList<ByteArray>()
     val plain = ArrayList<Decoded>()
     val log = ArrayList<String>()
+    /** Binary messages that do not arrive. */
+    var lost: (ByteArray) -> Boolean = { false }
     private val sink = object : FlightSink {
         override fun sendText(json: String) { texts.add(json) }
         override fun sendBinary(packet: ByteArray) {
+            if (lost(packet)) return
             raw.add(packet)
             if (packet.size == 1279 && packet[0] == 0x1A.toByte()) ground.receive(packet) else plain.add(PacketCodec.decode(packet))
         }

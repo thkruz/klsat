@@ -66,6 +66,14 @@ class KeyStore {
 
 /** The first keys, from the training key file. */
 class KeyFile(val keys: List<Key>, val publicTraining: Boolean) {
+    /** The public training keys of one craft, so that no two craft start with the same key and IV. */
+    fun forCraft(scid: Int) = KeyFile(keys.map {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("KLGS-PUBLIC-TRAINING-KEY".toByteArray(Charsets.US_ASCII))
+        digest.update(bytesOf(scid.toLong(), 2) + bytesOf(it.id.toLong(), 2))
+        Key(it.id, it.state, digest.digest(it.bytes))
+    }, publicTraining)
+
     override fun toString() = "KeyFile(ids=${keys.map { it.id }}, publicTraining=$publicTraining)"
 
     companion object {
@@ -88,6 +96,7 @@ class KeyFile(val keys: List<Key>, val publicTraining: Boolean) {
                     ?.takeIf { it != KeyState.DESTROYED } ?: bad("state of key $id")
                 val kind = if (id < FIRST_SESSION_KEY) "master" else "session"
                 if (m["kind"] != kind) bad("kind of key $id")
+                if (id in REQUIRED && kind == "session" && state != KeyState.ACTIVE) bad("key $id is not active")
                 val bytes = (m["hex"] as? String)?.let { hexOrNull(it) }
                     ?.takeIf { it.size == Crypto.KEY_BYTES } ?: bad("value of key $id")
                 Key(id, state, bytes)

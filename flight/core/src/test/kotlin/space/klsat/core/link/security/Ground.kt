@@ -9,17 +9,18 @@ const val SCID = 0x0A1
 class MemoryStore : KeyValueStore {
     val map = mutableMapOf<String, String>()
     var writes = 0
+    var fails = false
     override fun getString(key: String): String? = map[key]
-    override fun putString(key: String, value: String) { map[key] = value; writes++ }
+    override fun putString(key: String, value: String) { writes++; if (fails) error("disk"); map[key] = value }
 }
 
 /** Keys made for these tests: every octet of a key is its ID. */
 fun testKey(id: Int): ByteArray = ByteArray(32) { id.toByte() }
 
-fun testKeyText(ids: List<Int> = listOf(1) + (128..133)): String {
+fun testKeyText(ids: List<Int> = listOf(1) + (128..133), octet: (Int) -> Int = { it }): String {
     val keys = ids.joinToString(",") {
         val kind = if (it < 128) "master" else "session"
-        """{"id":$it,"kind":"$kind","state":"active","hex":"${testKey(it).toHex()}"}"""
+        """{"id":$it,"kind":"$kind","state":"active","hex":"${testKey(octet(it)).toHex()}"}"""
     }
     return """{"format":"klgs-link-keys","version":1,"publicTraining":true,"keys":[$keys]}"""
 }

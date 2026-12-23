@@ -10,14 +10,17 @@ import space.klsat.core.link.security.LinkSecurity
 /** Makes a craft offer the framed link in its hello. */
 class SpaceLinkConfig(
     val scid: Int,
-    /** Used only while no saved state exists. */
-    val firstKeys: KeyFile = trainingKeys(),
+    /** Used as it is. Null for the public training keys of this spacecraft ID. */
+    private val keyFile: KeyFile? = null,
     /** Take `link_reset` from the ground. For simulators: it stands outside the space link and has no protection. */
     val allowReset: Boolean = false,
 ) {
     init { require(scid in 0..1023) { "spacecraft ID $scid" } }
 
-    fun withScid(scid: Int) = SpaceLinkConfig(scid, firstKeys, allowReset)
+    /** Used only while no saved state exists. */
+    val firstKeys: KeyFile by lazy { keyFile ?: trainingKeys(scid) }
+
+    fun withScid(scid: Int) = SpaceLinkConfig(scid, keyFile, allowReset)
 
     companion object {
         const val VERSION = 1
@@ -26,15 +29,19 @@ class SpaceLinkConfig(
         /** The IDs are for simulation and not assigned by SANA. */
         fun scidOf(craftId: String) = when (craftId) { "klsat-2" -> 0x0A2; "klsat-1" -> KLSAT_1; else -> 0x0A0 }
 
-        /** The bundled public keys. */
-        fun trainingKeys(): KeyFile = KeyFile.parse(
+        /** The public keys of one craft, made from the bundled file. */
+        fun trainingKeys(scid: Int): KeyFile = KeyFile.parse(
             SpaceLinkConfig::class.java.getResourceAsStream("link-keys.training.json")!!.use { it.readBytes().decodeToString() },
-        )
+        ).forCraft(scid)
     }
 }
 
 /** What one CLTU held for the craft: whole space packets with commands, and replies of the security layer. */
-class Uplinked(val packets: List<ByteArray> = emptyList(), val securityReplies: List<ByteArray> = emptyList())
+class Uplinked(
+    val packets: List<ByteArray> = emptyList(), val securityReplies: List<ByteArray> = emptyList(),
+    /** The number of the frame is not on disk, so only SAFE may be carried out. */
+    val safeOnly: Boolean = false,
+)
 
 /**
  * The craft's end of the space link: space packets into CADUs, and CLTUs into commands. FARM-1, frame counts, keys and
@@ -61,8 +68,12 @@ class SpaceLink(
         }
     }
     private val security = LinkSecurity(config.scid, store, config.firstKeys)
-    init { if (security.blocked) log("link security: the saved numbers belong to other keys, nothing is sent or accepted until link_reset") }
-    private val farm = store.getString(KEY_FARM)?.split(':')?.let { Farm1(vr = it[0].toInt(), lockout = it[1] == "1", farmB = it[2].toInt()) } ?: Farm1()
+    init {
+        val why = if (security.damaged) "the saved state is damaged" else "the saved numbers belong to other keys"
+        if (security.blocked) log("link security: $why, nothing is sent or accepted until link_reset")
+    }
+    private val farm = saved(KEY_FARM, 3)?.takeIf { it[1] < 2 }?.let { Farm1(vr = it[0], lockout = it[1] == 1, farmB = it[2]) } ?: Farm1()
+    private var farmSaved = farmState()
     private val segments = TcReassembler()
 
     /** VC of the frame being built, for the choice of its control word. */
@@ -71,7 +82,6 @@ class SpaceLink(
     private var reportedClcw: List<Byte>? = null
     private var reportedFsr: List<Byte>? = null
     private var lastFrameAt = 0L
-    private var savedAt = 0L
     private var transmitting = true
     /** Channels whose silence is already in the log. */
     private val silent = HashSet<Int>()
@@ -79,7 +89,9 @@ class SpaceLink(
     /** Counts frames of all channels. */
     var framesSent = 0L
         private set
-    private var framesSaved = 0L
+    /** Until [framesSent] gets here, the stored counts are ahead of the used ones. */
+    private var countsReach = 0L
+    private var countsFailedAt: Long? = null
 
     private val channel = TmChannel(config.scid, ::controlWord, object : TmSecurity {
         override fun headerLength(vc: Int) = TM_SECURITY_HEADER
@@ -90,7 +102,7 @@ class SpaceLink(
             return Protected(f.copyOfRange(primaryHeader.size, from), f.copyOfRange(from, from + data.size), f.copyOfRange(from + data.size, f.size))
         }
     }).also { c ->
-        store.getString(KEY_TM)?.split(':')?.map { it.toInt() }?.let { n ->
+        saved(KEY_TM, 6)?.let { n ->
             c.restore(TmCounts(n[0], mapOf(LIVE to n[1], PLAYBACK to n[2], IMAGES to n[3], IDLE to n[4]), n[5]))
         }
     }
@@ -99,9 +111,12 @@ class SpaceLink(
 
     /** Queues a packet; frames that are full go out. Without a working security association nothing may be sent. */
     fun send(vc: Int, packet: ByteArray) {
-        if (usable(vc)) { silent.remove(vc); emit(vc) { channel.send(vc, packet) } }
+        if (usable(vc)) { silent.remove(vc); emit(vc, packet.size / 1000 + 2) { channel.send(vc, packet) } }
         else if (silent.add(vc)) log("virtual channel $vc has no working security association, or its numbers cannot be stored: its packets are dropped")
     }
+
+    /** Whether packets on [vc] can leave now. */
+    fun ready(vc: Int) = usable(vc)
 
     fun flush(vc: Int) { if (usable(vc)) emit(vc) { channel.flush(vc) } }
 
@@ -120,22 +135,27 @@ class SpaceLink(
             if (fsr() != reportedFsr) { if (usable(LIVE)) emit(LIVE) { channel.flush(LIVE, force = true) } else idle() }
             if (nowMs() - lastFrameAt >= IDLE_PERIOD_MS) idle()
         }
-        // Each write rewrites the whole store, so the counts are not saved at every frame.
-        if (nowMs() - savedAt >= SAVE_PERIOD_MS) saveCounts()
     }
 
     /** A connection begins to use frames. */
     fun open() { transmitting = true; reportAgain() }
 
     /** The connection is gone and parts of packets with it. All states and numbers stay. */
-    fun close() { channel.drop(); segments.clear(); saveCounts() }
+    fun close() {
+        channel.drop(); segments.clear()
+        if (countsReach > framesSent) saveCounts(0)
+        saveFarm()
+        security.close()
+    }
 
     private fun reportAgain() { reportedClcw = null; reportedFsr = null }
 
     private fun idle() = emit(IDLE) { listOf(channel.idle()) }
 
-    private fun emit(vc: Int, frames: () -> List<ByteArray>) {
+    /** [atMost]: no more frames than this come out. */
+    private fun emit(vc: Int, atMost: Int = 2, frames: () -> List<ByteArray>) {
         building = vc
+        if (framesSent + atMost > countsReach) saveCounts(COUNTS_AHEAD)
         for (f in frames()) { framesSent++; lastFrameAt = nowMs(); sendCadu(Cadu.encode(f)) }
     }
 
@@ -159,16 +179,35 @@ class SpaceLink(
         return (if (sendFsr) fsr else clcw).toByteArray()
     }
 
-    private fun saveCounts() {
-        savedAt = nowMs()
-        if (framesSaved == framesSent) return
-        framesSaved = framesSent
+    /**
+     * Each write goes through to the disk, so the counts are stored [ahead] frames before they are used. After a restart
+     * without [close] they jump, and never repeat what was just sent.
+     */
+    private fun saveCounts(ahead: Int) {
+        val now = nowMs()
+        if (countsFailedAt?.let { now - it < RETRY_MS } == true) return
         val n = channel.snapshot()
-        save(KEY_TM, (listOf(n.master) + listOf(LIVE, PLAYBACK, IMAGES, IDLE).map { n.virtual.getValue(it) } + n.idlePackets).joinToString(":"))
+        val counts = (listOf(n.master) + listOf(LIVE, PLAYBACK, IMAGES, IDLE).map { n.virtual.getValue(it) }).map { (it + ahead) and 0xFF }
+        if (save(KEY_TM, (counts + ((n.idlePackets + ahead) and 0x3FFF)).joinToString(":"))) { countsReach = framesSent + ahead; countsFailedAt = null }
+        else countsFailedAt = now
     }
 
+    private fun farmState() = "${farm.vr}:${if (farm.lockout) 1 else 0}:${farm.farmB}"
+
+    /** FARM-1 also moves for frames that anybody can send, so it is stored with authentic ones and at the end of a connection. */
+    private fun saveFarm() { val now = farmState(); if (now != farmSaved && save(KEY_FARM, now)) farmSaved = now }
+
     /** The store logs a failure; frame counts and FARM-1 go on without it, because the ground can set them right. */
-    private fun save(key: String, value: String) { try { store.putString(key, value) } catch (_: Exception) {} }
+    private fun save(key: String, value: String) = try { store.putString(key, value); true } catch (_: Exception) { false }
+
+    /** [size] numbers of a stored list. A damaged one is as good as none: the ground sets both right. */
+    private fun saved(key: String, size: Int): List<Int>? {
+        val text = store.getString(key) ?: return null
+        val n = text.split(':').mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..0x3FFF } }
+        if (n.size == size && n.take(5).all { it <= 0xFF }) return n
+        log("space link: the saved $key is damaged, starting from zero")
+        return null
+    }
 
     // ---------------- uplink ----------------
 
@@ -187,8 +226,11 @@ class SpaceLink(
             if (!frame.bypass) segments.discard(frame.vcid, map)
             return ignored("TC frame refused by link security: ${checked.status}, SPI ${checked.spi}")
         }
+        if (frame.vcid == COMMANDS) saveFarm()
         val unit = segments.accept(frame.vcid, map, frame.segmentFlags!!, checked.data!!) ?: return Uplinked()
-        if (map == COMMAND_MAP) return Uplinked(packets = split(unit))
+        if (!checked.stored) log("the number of a TC frame could not be stored: only SAFE is carried out")
+        if (map == COMMAND_MAP) return Uplinked(packets = split(unit), safeOnly = !checked.stored)
+        if (!checked.stored) { security.refused(checked); return Uplinked() }
         if (frame.vcid != COMMANDS || map != SECURITY_MAP) return ignored("nothing listens on VC ${frame.vcid} MAP $map")
         if (!inContact) return ignored("security procedure out of contact")
         // Each PDU is the data of one space packet on this MAP (355.1 section 4.2.1.1).
@@ -230,7 +272,6 @@ class SpaceLink(
             else -> farm.typeAd(frame.sequence)
         }
         if (farm.lockout != wasLocked) log(if (wasLocked) "FARM-1 unlocked" else "FARM-1 lockout")
-        save(KEY_FARM, "${farm.vr}:${if (farm.lockout) 1 else 0}:${farm.farmB}")
         return accepted
     }
 
@@ -250,12 +291,14 @@ class SpaceLink(
     // ---------------- simulator only ----------------
 
     /**
-     * First associations again, with new telemetry keys, for when one side lost its state. Returns the first TC number
-     * that the craft now takes on each uplink SPI, or null when this craft does not allow it.
+     * First associations again, with new keys, for when one side lost its state. Returns the first TC number that the
+     * craft now takes on each uplink SPI. Throws [IllegalArgumentException] or [IllegalStateException] with the reason
+     * when nothing was changed.
      */
-    fun reset(keys: KeyFile, tcNumbersFrom: Map<Int, Long>): Map<Int, Long>? {
-        if (!config.allowReset) return null
-        security.reset(keys, tcNumbersFrom)
+    fun reset(keys: () -> KeyFile, tcNumbersFrom: Map<Int, Long>): Map<Int, Long> {
+        require(config.allowReset) { "not allowed on this craft" }
+        security.reset(keys(), tcNumbersFrom)
+        segments.clear()
         return security.nextTcNumbers()
     }
 
@@ -274,7 +317,9 @@ class SpaceLink(
         const val FRAME_BITS = TmChannel.LENGTH * 8
         /** Less than the second that the ground expects, because a tick can come late. */
         private const val IDLE_PERIOD_MS = 900L
-        private const val SAVE_PERIOD_MS = 1000L
+        private const val RETRY_MS = 1000L
+        /** Half of what an 8-bit count can show. */
+        private const val COUNTS_AHEAD = 128
         /** More than the frames of the longest space packet, 65542 octets, and what was queued before it. */
         private const val FRAMES_AHEAD = 64
         private const val TM_SECURITY_HEADER = 14

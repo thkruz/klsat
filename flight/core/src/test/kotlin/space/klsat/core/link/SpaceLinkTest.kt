@@ -308,7 +308,6 @@ class SpaceLinkTest {
                 val next = (Json.parse(acks(r).last()) as Map<*, *>)["tcNumbersFrom"] as Map<*, *>
                 for (spi in listOf(1, 2, 4)) ground.lastTc[spi] = (next["$spi"] as Number).toLong() - 1
                 (listOf(1) + (128..133)).forEach { ground.keys[it] = testKey(it + 50) }
-                if (side == "empty" && craft != "empty") assertTrue(ground.lastTc[1]!! >= 4, case)
             }
             val from = ground.packets.size
             assertEquals(done, safe(r), "$case ${r.log.takeLast(5)}")
@@ -423,24 +422,26 @@ class SpaceLinkTest {
 
     /** [offset] gives the file its own keys. */
     private fun reset(offset: Int, numbers: String = """{"1":2000,"2":3000,"4":1}""") = """{"type":"link_reset","keys":${linkTestKeys(offset)},"tcNumbersFrom":$numbers}"""
-    private fun acks(r: LinkRig) = r.texts.filter { "link_reset_ack" in it }
+    private fun acks(r: LinkRig) = r.texts.filter { "link_reset_ack\",\"ok\":true" in it }
+    private fun refusals(r: LinkRig) = r.texts.filter { "link_reset_ack\",\"ok\":false" in it }.map { (Json.parse(it) as Map<*, *>)["reason"] as String }
 
     @Test
     fun linkResetGivesBothSidesNewKeysAndNumbers() {
         val r = connected(); val g = r.ground
         r.command(Opcode.PING); safe(r); safe(r)
         r.core.onText(reset(50))
-        assertEquals("""{"type":"link_reset_ack","tcNumbersFrom":{"1":2000,"2":3000,"4":3,"11":1,"12":1,"14":1}}""", acks(r).single())
+        assertEquals("""{"type":"link_reset_ack","ok":true,"tcNumbersFrom":{"1":2000,"2":3000,"4":1,"11":1,"12":1,"14":1}}""", acks(r).single())
         (listOf(1) + (128..133)).forEach { g.keys[it] = testKey(it + 50) }
         assertEquals(emptyList(), r.command(Opcode.PING), "number too low")
         g.lastTc[1] = 1999; assertEquals(done, r.command(Opcode.PING))
-        assertEquals(done, safe(r))
+        g.lastTc[4] = 0; assertEquals(done, safe(r))
         // The TM keys of any earlier file are refused, and nothing changes.
         r.core.onText(reset(0)); r.core.onText(reset(50))
-        assertEquals(1, acks(r).size)
+        assertEquals(1, acks(r).size); assertEquals(List(2) { "TM key 131 is not new" }, refusals(r))
         assertEquals(done, r.command(Opcode.PING))
         for (bad in listOf("""{"type":"link_reset"}""", reset(80, """{"1":5}"""), reset(80, "7"), """{"type":"link_reset","keys":{},"tcNumbersFrom":{"1":1,"2":1,"4":1}}""")) r.core.onText(bad)
         assertEquals(1, acks(r).size); assertEquals(done, r.command(Opcode.PING))
+        assertEquals(6, refusals(r).size); assertTrue("no TC number for SPI [2, 4]" in refusals(r), "${refusals(r)}")
         val said = r.log + r.texts
         assertTrue((128..133).none { id -> listOf(0, 50, 80).any { o -> said.any { testKey(id + o).toHex() in it } } })
         assertTrue(r.log.any { "resynchronized" in it })
@@ -450,7 +451,9 @@ class SpaceLinkTest {
     fun linkResetOnlyWhereAllowed() {
         val r = connected(LinkRig(link = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, KeyFile.parse(linkTestKeys()))))
         r.core.onText(reset(50)); r.step(50)
-        assertEquals(0, acks(r).size); assertTrue(r.log.any { "link_reset: not allowed" in it })
+        assertEquals(0, acks(r).size); assertEquals(listOf("not allowed on this craft"), refusals(r))
+        val without = LinkRig(link = null); without.connect(); without.core.onText(reset(50))
+        assertTrue(without.texts.none { "link_reset_ack" in it }); assertTrue("ignored control link_reset" in without.log)
         assertEquals(done, r.command(Opcode.PING))
         // It is no telecommand either.
         val s = connected(); s.send(reset(50).toByteArray()); s.step(50); assertEquals(0, acks(s).size)
@@ -458,7 +461,7 @@ class SpaceLinkTest {
 
     @Test
     fun theBundledKeysAreTheTrainingKeys() {
-        val keys = SpaceLinkConfig.trainingKeys()
+        val keys = SpaceLinkConfig.trainingKeys(SpaceLinkConfig.KLSAT_1)
         assertTrue(keys.publicTraining)
         assertEquals(listOf(1) + (128..133), keys.keys.map { it.id })
     }
