@@ -28,7 +28,13 @@ data class SenderConfig(
     val sequenceLength: Int = 4,
     val checksumType: Int = ChecksumType.MODULAR,
     /** Gaps waiting to be sent again; the highest are forgotten beyond this, and the receiver asks again. */
-    val maxResendRanges: Int = 64,
+    val maxResendRanges: Int = 1024,
+    /**
+     * Once the whole file has gone out, at most this many file sizes plus [repeatFloor] octets are sent again, then
+     * the transaction faults with NAK Limit Reached. Honest loss gets there only above 8 lost PDUs in 9.
+     */
+    val repeatFiles: Int = 8,
+    val repeatFloor: Long = 256 * 1024,
 ) {
     init {
         require(segmentSize in 1..65_000 && maxResendRanges > 0)
@@ -100,6 +106,12 @@ class Sender(
     private var metadataDue = true
     private var metadataAgain = false
     private val resend = Ranges(config.maxResendRanges)
+    /** The last file PDU was a repeat, so unsent data goes next. */
+    private var repeatedLast = false
+    /** Octets sent again since the whole file had gone out. */
+    private var repeated = 0L
+    /** The acknowledged EOF has been repeated to a silent receiver. */
+    private var probed = false
 
     /** The EOF issued last, kept to be repeated (4.7.1). */
     private var eof: PduBody.Eof? = null
@@ -135,7 +147,12 @@ class Sender(
         // Nothing is expected from the receiver before the EOF, nor while its requests are being answered (4.10.1).
         if (acknowledged && state == SenderState.WAITING && !metadataAgain && resend.count == 0) {
             idleElapsed += passed
-            if (idleElapsed >= config.inactivityMs) fault(Condition.INACTIVITY)
+            if (idleElapsed < config.inactivityMs) return
+            if (awaitingAck || probed) return fault(Condition.INACTIVITY)
+            // Not in the book: the EOF goes once more, in case the receiver restarted from a state without it.
+            probed = true
+            eofDue = true
+            idleElapsed = 0
         }
     }
 
@@ -149,8 +166,8 @@ class Sender(
             return pdu(it)
         }
         if (state.ended || suspended) return null
-        val repeated = eof
-        if (eofDue && repeated != null) return sendEof(repeated)
+        val issued = eof
+        if (eofDue && issued != null) return sendEof(issued)
         if (metadataDue) {
             metadataDue = false
             return metadata()
@@ -162,15 +179,20 @@ class Sender(
         if (state == SenderState.CANCELING) return null
         if (metadataAgain) {
             metadataAgain = false
-            return metadata()
+            return metadata().also { if (sent >= size) repeated += it.size }
         }
-        if (resend.count > 0) {
+        // While there is unsent data, repeats and new segments take turns.
+        if (resend.count > 0 && !(repeatedLast && state == SenderState.SENDING && sent < size)) {
+            if (sent >= size && repeated >= config.repeatFiles.toLong() * size + config.repeatFloor) return canceled(Condition.NAK_LIMIT)
+            repeatedLast = true
             val start = resend.start()
             val length = resend.take(config.segmentSize)
+            if (sent >= size) repeated += length
             return fileData(start, length) ?: rejected()
         }
         if (state != SenderState.SENDING) return null
         if (sent < size) {
+            repeatedLast = false
             val length = minOf(config.segmentSize, size - sent)
             return fileData(sent, length, addToChecksum = true)?.also { sent += length } ?: rejected()
         }
@@ -236,14 +258,16 @@ class Sender(
 
     /** Queues what was asked for, as far as it has been sent (4.6.4.2.1); the rest is still to go. */
     private fun receiveNak(body: PduBody.Nak) {
+        val wanted = ArrayList<IntArray>()
         for (request in body.requests) {
             if (request.start == 0L && request.end == 0L) {
                 if (!metadataDue) metadataAgain = true
                 continue
             }
             val end = minOf(request.end, sent.toLong())
-            if (request.start < end) resend.add(request.start.toInt(), end.toInt())
+            if (request.start < end) wanted.add(intArrayOf(request.start.toInt(), end.toInt()))
         }
+        resend.addAll(wanted)
     }
 
     /** Asks the receiver for a NAK sequence, or for a Keep Alive (4.6.4.5, 4.6.5). */
@@ -306,7 +330,8 @@ class Sender(
                 state = SenderState.WAITING
                 idleElapsed = 0
             }
-            awaitingAck = true
+            // The repeat to a silent receiver waits for no ACK: the EOF has had one.
+            if (!(probed && state == SenderState.WAITING)) awaitingAck = true
         } else {
             end(if (state == SenderState.CANCELING) canceledState() else SenderState.COMPLETED)
         }
@@ -337,8 +362,10 @@ class Sender(
     )
 
     /** The file cannot be read: filestore rejection, whose default handler cancels (4.8). The EOF (cancel) goes out at once. */
-    private fun rejected(): ByteArray? {
-        fault(Condition.FILESTORE_REJECTION)
+    private fun rejected() = canceled(Condition.FILESTORE_REJECTION)
+
+    private fun canceled(code: Int): ByteArray? {
+        fault(code)
         return eof?.let { sendEof(it) }
     }
 
@@ -368,18 +395,17 @@ private class Ranges(private val max: Int) {
 
     fun start() = list[0][0]
 
-    fun add(start: Int, end: Int) {
-        var i = 0
-        while (i < list.size && list[i][1] < start) i++
-        var from = start
-        var to = end
-        while (i < list.size && list[i][0] <= to) {
-            val other = list.removeAt(i)
-            from = minOf(from, other[0])
-            to = maxOf(to, other[1])
+    /** Merges [more] in with one sort, whatever their number and order. */
+    fun addAll(more: List<IntArray>) {
+        if (more.isEmpty()) return
+        val all = (list + more).sortedBy { it[0] }
+        list.clear()
+        for (range in all) {
+            val last = list.lastOrNull()
+            if (last != null && range[0] <= last[1]) last[1] = maxOf(last[1], range[1])
+            else if (list.size < max) list.add(range)
+            else break
         }
-        list.add(i, intArrayOf(from, to))
-        if (list.size > max) list.removeAt(list.size - 1)
     }
 
     /** Removes up to [limit] octets from the front of the first range and says how many. */

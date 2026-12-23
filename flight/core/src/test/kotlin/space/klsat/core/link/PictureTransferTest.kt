@@ -1,6 +1,7 @@
 package space.klsat.core.link
 
 import space.klsat.core.*
+import space.klsat.core.files.Condition
 import space.klsat.core.files.Pdu
 import space.klsat.core.files.PduBody
 import space.klsat.core.files.TestReceiver
@@ -211,6 +212,70 @@ class PictureTransferTest {
         assertEquals(listOf(Stage.ACCEPTED, Stage.REJECTED), second.r.answers(g.packets, refused).map { it.stage })
         full = false
         assertEquals(2L, second.number(second.getImage(id)))
+    }
+
+    @Test
+    fun aGapGivesNoTransmitCredit() {
+        val store = MemoryImageStore(); val id = store.save(picture(900_000), 5)
+        val s = station(LinkRig(store = store, config = FlightConfig(radio = radio)))
+        s.r.core.onText(scheduleJson(events = """{"tS":10,"kind":"LOS"},{"tS":600,"kind":"AOS"}""")); s.step(100)
+        // File PDUs, not frames: at AOS the recorder sends what it kept as well.
+        fun seconds(n: Int) = List(n) { val before = s.order.size; s.step(1000); s.order.size - before }
+        s.getImage(id); s.step(2000)
+        val steady = seconds(3).max()
+        assertTrue(steady > 0)
+
+        // Through the loss of signal to the last second before contact.
+        s.step(4000); s.r.ground.forgetParts(); s.r.ground.gaps = true
+        s.step(585_000)
+        var afterAos = seconds(12)
+        assertTrue(afterAos.sum() > 0 && afterAos.all { it <= steady + 1 }, "after AOS $afterAos, steady $steady")
+
+        s.r.disconnect(); s.r.step(100_000)
+        s.r.ground.forgetParts(); s.r.connect(withFiles)
+        afterAos = seconds(5)
+        assertTrue(afterAos.sum() > 0 && afterAos.all { it <= steady + 1 }, "after a reconnect $afterAos, steady $steady")
+
+        // And a reconnect with no tick while the connection is closed.
+        s.r.disconnect(); s.r.clock.mono += 100_000
+        s.r.ground.forgetParts(); s.r.connect(withFiles)
+        afterAos = seconds(5)
+        assertTrue(afterAos.all { it <= steady + 1 }, "after a silent reconnect $afterAos, steady $steady")
+    }
+
+    @Test
+    fun aCanceledPictureCanBeAskedForAgain() {
+        val store = MemoryImageStore(); val data = picture(3000); val id = store.save(data, 5)
+        val s = station(LinkRig(store = store)); s.listening = false
+        val first = s.number(s.getImage(id)); s.step(32_000)
+        assertEquals(Condition.ACK_LIMIT, (s.bodies.last() as PduBody.Eof).condition)
+        val again = s.number(s.getImage(id))
+        assertNotEquals(first, again)
+        s.listening = true; s.step(20_000)
+        s.done(again, data)
+        assertTrue(s.ended(again))
+    }
+
+    @Test
+    fun chunksAskedForDoNotHoldAFileTransferUp() {
+        val store = MemoryImageStore()
+        val file = store.save(picture(200_000), 5); val chunks = store.save(picture(40_000), 5)
+        val s = station(LinkRig(store = store, config = FlightConfig(radio = radio)))
+        // Paced only in a mission.
+        s.r.core.onText(scheduleJson(events = """{"tS":5000,"kind":"LOS"}""")); s.step(100)
+        val number = s.number(s.getImage(file))
+        s.step(1000)
+        assertTrue(!s.ended(number))
+        val from = s.r.ground.packets.size
+        s.getImage(chunks, 0, 0, 0, 10)
+        s.step(60_000)
+        val kinds = s.r.ground.packets.drop(from).mapNotNull {
+            when (it.packet) { is Packet.ImageChunk -> 'c'; is Packet.FilePdu -> 'f'; else -> null }
+        }.joinToString("")
+        assertEquals(10, kinds.count { it == 'c' }, kinds)
+        // While chunks go, a file PDU goes with each.
+        assertTrue("cc" !in kinds.substring(kinds.indexOf('c'), kinds.lastIndexOf('c') + 1), kinds)
+        assertTrue(s.ended(number))
     }
 
     @Test

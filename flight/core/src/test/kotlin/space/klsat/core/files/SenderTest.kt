@@ -95,10 +95,12 @@ class SenderTest {
         s.thaw(5_000_000)
         s.tick(5_499_999)
         assertEquals(SenderState.WAITING, s.state)
-        val eof = body(s.nextPdu(5_500_000)) as PduBody.Eof
+        // First the EOF once more.
+        assertEquals(Condition.NO_ERROR, (body(s.nextPdu(5_500_000)) as PduBody.Eof).condition)
+        val eof = body(s.nextPdu(6_100_000)) as PduBody.Eof
         assertEquals(Condition.INACTIVITY, eof.condition)
         assertEquals(350, eof.fileSize)
-        s.receive(ackEof(Condition.INACTIVITY), 5_500_000)
+        s.receive(ackEof(Condition.INACTIVITY), 6_100_000)
         assertEquals(SenderState.FAILED, s.state)
     }
 
@@ -144,7 +146,7 @@ class SenderTest {
     }
 
     @Test
-    fun repeatsGoFirstMergedAndOnlyForWhatWasSent() {
+    fun repeatsTakeTurnsWithNewDataMergedAndOnlyForWhatWasSent() {
         val s = sender()
         s.tick(0)
         s.nextPdu(0)
@@ -154,7 +156,79 @@ class SenderTest {
         repeat(3) { s.receive(reply(PduBody.Nak(0, 900, wanted)), 0) }
         assertEquals(2, s.pendingRanges)
         val out = drain(s, 0).map { if (it is PduBody.FileData) "${it.offset}+${it.length}" else it.javaClass.simpleName }
-        assertEquals(listOf("Metadata", "0+100", "150+50", "200+100", "300+50", "Eof"), out)
+        assertEquals(listOf("Metadata", "0+100", "200+100", "150+50", "300+50", "Eof"), out)
+    }
+
+    @Test
+    fun aNakListIsMergedInWhateverOrderItComes() {
+        val s = sender(ByteArray(1_000_000), config = SenderConfig(segmentSize = 1000))
+        s.tick(0)
+        drain(s, 0)
+        // 600 gaps, highest first, each in two halves that touch.
+        val gaps = (599 downTo 0).flatMap { listOf(SegmentRequest(it * 1000L + 100, it * 1000L + 200), SegmentRequest(it * 1000L, it * 1000L + 100)) }
+        s.receive(reply(PduBody.Nak(0, 1_000_000, gaps)), 0)
+        assertEquals(600, s.pendingRanges)
+        assertEquals(List(600) { it * 1000L }, drain(s, 0).map { (it as PduBody.FileData).offset })
+    }
+
+    @Test
+    fun aReceiverThatOnlyAsksAgainIsFaulted() {
+        val s = sender(config = SenderConfig(segmentSize = 100, repeatFiles = 2, repeatFloor = 1000))
+        s.tick(0)
+        drain(s, 0)
+        var octets = 0
+        var t = 0L
+        var eof: PduBody.Eof? = null
+        while (eof == null) {
+            t += 1000
+            s.receive(reply(PduBody.Nak(0, 350, listOf(SegmentRequest(0, 350)))), t)
+            for (body in drain(s, t)) if (body is PduBody.FileData) octets += body.length else eof = body as PduBody.Eof
+            assertTrue(t < 100_000)
+        }
+        assertEquals(Condition.NAK_LIMIT, eof.condition)
+        assertTrue(octets in 1700..1800, "$octets")
+        assertEquals(SenderState.CANCELING, s.state)
+    }
+
+    @Test
+    fun theLimitOnRepeatsDoesNotStopUnsentData() {
+        val s = sender(config = SenderConfig(segmentSize = 100, repeatFiles = 0, repeatFloor = 0))
+        s.tick(0)
+        s.nextPdu(0)
+        s.nextPdu(0)
+        // Asked for again before every PDU, the new data still goes, every other time.
+        val out = List(6) { s.receive(reply(PduBody.Nak(0, 100, listOf(SegmentRequest(0, 100)))), 0); body(s.nextPdu(0)) }
+        assertEquals(listOf(0L, 100, 0, 200, 0, 300), out.map { (it as PduBody.FileData).offset })
+    }
+
+    @Test
+    fun aSilentReceiverGetsTheEofOnceMoreBeforeTheFault() {
+        val s = sender()
+        s.tick(0)
+        drain(s, 0)
+        s.receive(ackEof(), 0)
+        assertNull(s.nextPdu(599_999))
+        assertEquals(Condition.NO_ERROR, (body(s.nextPdu(600_000)) as PduBody.Eof).condition)
+        // No ACK is waited for.
+        assertNull(s.nextPdu(1_199_999))
+        assertEquals(SenderState.WAITING, s.state)
+        assertEquals(Condition.INACTIVITY, (body(s.nextPdu(1_200_000)) as PduBody.Eof).condition)
+        assertEquals(SenderState.CANCELING, s.state)
+    }
+
+    @Test
+    fun aCancelingTransactionKeepsItsPlaceButSendsTheNameNoMore() {
+        var number = 0L
+        val entity = SenderEntity(0xA1, { ++number }, config)
+        fun start(name: String) = entity.start(1, name, name, BytesSource(picture), 0)
+        val one = assertNotNull(start("1"))
+        one.cancel(0)
+        assertNull(entity.find("1"))
+        val again = assertNotNull(start("1"))
+        assertEquals(2, again.sequence)
+        assertSame(again, entity.find("1"))
+        for (name in listOf("2", "3")) assertNotNull(start(name))
+        assertNull(start("4"))
     }
 
     @Test
@@ -164,7 +238,7 @@ class SenderTest {
         repeat(1000) { s.nextPdu(0) }
         val many = List(8000) { SegmentRequest(it * 4L, it * 4L + 1) }
         s.receive(reply(PduBody.Nak(0, 1_000_000, many)), 0)
-        assertEquals(64, s.pendingRanges)
+        assertEquals(1024, s.pendingRanges)
 
         val random = Random(2)
         val samples = listOf(done(), ackEof(), reply(PduBody.Nak(0, 9, listOf(SegmentRequest(1, 5)))), reply(PduBody.KeepAlive(3)))

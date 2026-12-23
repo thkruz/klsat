@@ -24,7 +24,9 @@ class SenderEntity(
     /** The running transactions, oldest first. */
     val transactions: List<Sender> get() = running.toList()
 
-    fun find(sourceName: String): Sender? = running.firstOrNull { it.sourceName == sourceName }
+    /** The transaction that is sending [sourceName]. One being canceled sends it no more, though it keeps its place. */
+    fun find(sourceName: String): Sender? =
+        running.firstOrNull { it.sourceName == sourceName && it.state != SenderState.CANCELING }
 
     /**
      * Starts sending a file, or returns the transaction that is already sending [sourceName]. Null when all places are
@@ -54,6 +56,7 @@ class SenderEntity(
         if (frozen) return null
         if (strays.isNotEmpty()) return strays.removeAt(0)
         history.firstOrNull { it.hasAck }?.let { return it.nextPdu(nowMs) }
+        running.firstOrNull { it.hasAck }?.let { sender -> return sender.nextPdu(nowMs).also { sweep() } }
         for (i in running.indices) {
             val at = (turn + i) % running.size
             val pdu = running[at].nextPdu(nowMs) ?: continue
@@ -86,6 +89,9 @@ class SenderEntity(
         strays.add(Pdu(answer, PduBody.Ack(Directive.FINISHED, body.condition, TransactionStatus.UNDEFINED)).encode())
         return true
     }
+
+    /** An ACK is due: it is what [nextPdu] gives next. */
+    val hasAck get() = strays.isNotEmpty() || history.any { it.hasAck } || running.any { it.hasAck }
 
     fun tick(nowMs: Long) {
         running.forEach { it.tick(nowMs) }

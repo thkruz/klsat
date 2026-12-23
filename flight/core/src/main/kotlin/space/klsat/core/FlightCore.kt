@@ -134,7 +134,7 @@ class FlightCore(
     private val files = config.link?.let { SenderEntity(it.scid.toLong(), ::nextTransactionNumber) }
     /** The ground of this connection answered the hello with `files`. */
     private var filesOn = false
-    /** The entity had nothing to send at the last look, so the transmitter owes it no time. */
+    /** The entity had nothing to send, or could not, at the last look, so the transmitter owes it no time. */
     private var filesIdle = true
     /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
     private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
@@ -191,7 +191,7 @@ class FlightCore(
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
     /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
     @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear(); stopFrames() } }
-    private fun stopFrames() { files?.freeze(clock.monoMs()); frames?.close(); filesOn = false; framesOn = false; answered = false; closing = false }
+    private fun stopFrames() { files?.freeze(clock.monoMs()); frames?.close(); filesOn = false; filesIdle = true; framesOn = false; answered = false; closing = false }
 
     /**
      * The connection that the link layer must close, by its token, or null. The numbers of the space link run out and cannot
@@ -957,9 +957,13 @@ class FlightCore(
                 val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
                 val link = frames; val sentBefore = link?.framesSent ?: 0L
                 sendPacket(Packet.ImageChunk(clock.utcMs(), false, t.imageId, k, t.chunkCount, t.data.size.toLong(), t.crc, part))
+                val chunkFrames = if (link != null) link.framesSent - sentBefore else 0L
+                sendBesideChunk(now, paced)
                 // Until the last chunk the open frame waits for the next one instead of going out half empty.
+                val flushedFrom = link?.framesSent ?: 0L
                 if (t.next == t.wanted.size) link?.flush(SpaceLink.IMAGES)
-                val bits = if (link != null) (link.framesSent - sentBefore) * SpaceLink.FRAME_BITS.toDouble() else part.size * 8.0
+                // The frames of the chunk and of the flush: the PDU beside it has counted its own.
+                val bits = if (link != null) (chunkFrames + link.framesSent - flushedFrom) * SpaceLink.FRAME_BITS.toDouble() else part.size * 8.0
                 if (paced) transmitterFreeAt += bits * 1000.0 / downlinkBps()
             }
             // The last chunk has to be out before the transfer counts as done.
@@ -967,6 +971,21 @@ class FlightCore(
             transfers.removeFirst()
             verify(t.commandId, Stage.COMPLETED, 0, u16b(t.imageId) + u16b(t.chunkCount))
         }
+    }
+
+    /** Beside a chunk go the ACKs that are due and one more file PDU, so that chunks do not hold the transactions up. */
+    private fun sendBesideChunk(now: Long, paced: Boolean) {
+        val entity = files ?: return
+        val link = frames ?: return
+        if (!canSendFiles()) return
+        do {
+            val ack = entity.hasAck
+            val sentBefore = link.framesSent
+            val pdu = entity.nextPdu(now) ?: break
+            sendPacket(Packet.FilePdu(pdu))
+            if (paced) transmitterFreeAt += (link.framesSent - sentBefore) * SpaceLink.FRAME_BITS * 1000.0 / downlinkBps()
+        } while (ack)
+        logEnded(entity)
     }
 
     // ---------------- pictures by CFDP ----------------
@@ -979,7 +998,9 @@ class FlightCore(
 
     private fun syncFiles(now: Long) {
         val entity = files ?: return
-        if (canSendFiles()) entity.thaw(now) else entity.freeze(now)
+        if (canSendFiles()) return entity.thaw(now)
+        entity.freeze(now)
+        filesIdle = true // a gap gives no transmit credit
     }
 
     /** GET_IMAGE without ranges from a ground that takes files. It is complete once the transaction exists. */

@@ -507,8 +507,9 @@ transaction and no APID 8 is sent. With ranges, or without `files`, everything i
 described here and do not claim conformance.
 
 **Answer.** `accepted`, then `completed` with `u16 imageId`, `u16 0`, `u32 transaction number`. The command is done then; the
-file is the matter of CFDP and can last over several passes. A GET_IMAGE for a picture whose transaction has not ended gets
-the same number. Up to 4 transactions run at once and take turns, PDU by PDU; one more is rejected with reason 6. Reason 9:
+file is the matter of CFDP and can last over several passes. A GET_IMAGE for a picture whose transaction has not ended and is not
+being canceled gets the same number; while one is being canceled, a new transaction starts. Up to 4 transactions, those
+being canceled among them, run at once and take turns, PDU by PDU; one more is rejected with reason 6. Reason 9:
 no working VC 2, or the transaction number cannot be stored.
 
 **Packet.** APID 13, one PDU in a packet, no secondary header (flag 0), unsegmented (sequence flags 0b11). Type 0 down,
@@ -524,15 +525,21 @@ restarts of the craft.
 milliseconds), `u32` CRC-32 (IEEE) of the picture.
 
 **The craft sends** Metadata, File Data, EOF, then what a NAK asks for, and ACK (Finished). It takes ACK (EOF), NAK, Finished
-and Keep Alive. The ground acknowledges EOF, sends NAK in deferred mode (after EOF) and repeats Finished until it is
+and Keep Alive. While File Data is still unsent, repeats and new segments take turns. The ground acknowledges EOF, sends NAK in deferred mode (after EOF) and repeats Finished until it is
 acknowledged. A Finished for a transaction that the craft does not know gets an ACK with status undefined; a NAK for one gets
 nothing.
 
 **Timers** count only time in contact: positive ACK 5 s with 5 repeats, inactivity 600 s on both sides, NAK 10 s on the
 ground. At a fault the craft sends EOF with the condition (cancel). A picture that cannot be read is condition 4.
 
+The craft's inactivity timer runs once its EOF is out and no repeat is waiting to be sent; any PDU of the transaction
+starts it again. When it runs out after the EOF was acknowledged, the craft sends the EOF once more without waiting for an
+ACK (an addition to 727.0, for a ground that restarted), and the next expiry is the fault (condition 8). Since a ground
+that keeps asking would keep the timer from running out, repeats are limited: once the whole file has gone out, at most 8
+file sizes plus 262,144 octets are sent again, then the craft faults with condition 7 (NAK limit reached).
+
 **Pace and contact.** File data goes at the bit rate of the radio, like image chunks, and waits behind chunks asked for with
-ranges. Out of contact, with the transmitter off, while the connection is closed, or until a new connection's `paired` has
+ranges, except that ACKs and one file PDU go with each chunk. Out of contact, with the transmitter off, while the connection is closed, or until a new connection's `paired` has
 `files`, the transactions stand still with their timers and go on where they were. SAFE mode and a low battery do not stop
 them, as with image chunks.
 

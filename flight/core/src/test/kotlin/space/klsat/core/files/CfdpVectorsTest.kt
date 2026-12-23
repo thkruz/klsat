@@ -45,7 +45,8 @@ class CfdpVectorsTest {
             "finished" -> PduBody.Finished(
                 f.int("condition"), f.text("delivery") == "incomplete",
                 listOf("discarded", "rejected", "retained", "unreported").indexOf(f.text("fileStatus")),
-                (f["filestoreResponses"] as List<*>).map { hex(it as String) }, location,
+                // Each is a TLV; the type is always filestore response.
+                list(f["filestoreResponses"]).map { assertEquals(TlvType.FILESTORE_RESPONSE, it.int("type")); hex(it.text("value")) }, location,
             )
             "ack" -> PduBody.Ack(
                 if (f.text("directive") == "eof") Directive.EOF else Directive.FINISHED, f.int("condition"),
@@ -104,11 +105,19 @@ class CfdpVectorsTest {
     }
 
     @Test
+    fun refused() { for (c in list(file()["refused"])) assertNull(Pdu.decode(hex(c.text("bytes"))), c.text("name")) }
+
+    @Test
     fun exchanges() {
+        var run = 0
         for (e in list(file()["exchanges"])) {
             val name = e.text("name")
+            // The craft sends class 2, and class 1 without closure only: it has no check timer for a Finished.
+            if (name == "class 1 with closure") continue
+            run++
             val pdus = list(e["pdus"])
             val data = hex(e.text("file"))
+            val actions = list(e["actions"]).filter { it.text("by") == "sender" }
             val first = assertNotNull(Pdu.decode(hex(pdus.first().text("bytes"))))
             val meta = first.body as PduBody.Metadata
             val sender = Sender(
@@ -118,13 +127,24 @@ class CfdpVectorsTest {
             )
             sender.tick(0)
             for (t in 100L..pdus.last().long("ms") step 100) {
+                for (a in actions) if (a.long("ms") == t) {
+                    if (a.text("action") == "cancel") sender.cancel(t) else sender.prompt(a.text("response") == "keepAlive")
+                }
                 val expected = pdus.filter { it.long("ms") == t && it.text("from") == "sender" }.map { it.text("bytes") }
                 assertEquals(expected.singleOrNull(), sender.nextPdu(t)?.let(::show), "$name at $t")
                 for (p in pdus) if (p.long("ms") == t && p.text("from") == "receiver" && !p.flag("lost")) {
-                    assertEquals(true, sender.receive(hex(p.text("bytes")), t), "$name at $t")
+                    // `received` is there when the link changed the octets on the way.
+                    assertEquals(true, sender.receive(hex((p["received"] ?: p["bytes"]) as String), t), "$name at $t")
                 }
             }
-            assertEquals(SenderState.COMPLETED, sender.state, name)
+            // Not every exchange delivers the file: a cancel from either end, a checksum that fails.
+            val outcome = when {
+                name.startsWith("cancel from") -> SenderState.CANCELED
+                name.startsWith("checksum failure") -> SenderState.FAILED
+                else -> SenderState.COMPLETED
+            }
+            assertEquals(outcome, sender.state, name)
         }
+        assertEquals(list(file()["exchanges"]).size - 1, run)
     }
 }
