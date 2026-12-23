@@ -2,6 +2,10 @@ package space.klsat.core
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import space.klsat.core.files.BytesSource
+import space.klsat.core.files.SenderEntity
+import space.klsat.core.files.Tlv
+import space.klsat.core.files.TlvType
 import space.klsat.core.link.SpaceLink
 import space.klsat.core.link.SpaceLinkConfig
 import space.klsat.core.link.SpaceLinkUse
@@ -87,6 +91,13 @@ class FlightCore(
         const val MAX_TRANSFERS = 4
         /** 64 KiB, some 60 frames. */
         private const val CHUNKS_AT_ONCE = 16
+        /** As much data in PDUs of 1024 octets as [CHUNKS_AT_ONCE] chunks hold. */
+        private const val FILE_PDUS_AT_ONCE = CHUNKS_AT_ONCE * 4
+        /** CFDP entity ID of the ground; the craft's is its spacecraft ID. */
+        const val GROUND_ENTITY = 1L
+        const val FILES_VERSION = 1
+        private const val KEY_TRANSACTION = "cfdpTransaction"
+        private const val KEY_CAPTURE_TIMES = "captureTimes"
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
         const val ATT_PERIOD_MIN_MS = 100L
@@ -119,6 +130,12 @@ class FlightCore(
     private val transfers = ArrayDeque<Transfer>()
     /** When the transmitter has finished the chunks sent so far, in monotonic ms. */
     private var transmitterFreeAt = 0.0
+    /** Pictures sent by CFDP. They outlive a connection and are frozen while nothing can be sent. */
+    private val files = config.link?.let { SenderEntity(it.scid.toLong(), ::nextTransactionNumber) }
+    /** The ground of this connection answered the hello with `files`. */
+    private var filesOn = false
+    /** The entity had nothing to send, or could not, at the last look, so the transmitter owes it no time. */
+    private var filesIdle = true
     /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
     private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
     private class Finished(val token: Long, val result: CaptureResult)
@@ -174,7 +191,7 @@ class FlightCore(
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
     /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
     @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear(); stopFrames() } }
-    private fun stopFrames() { frames?.close(); framesOn = false; answered = false; closing = false }
+    private fun stopFrames() { files?.freeze(clock.monoMs()); frames?.close(); filesOn = false; filesIdle = true; framesOn = false; answered = false; closing = false }
 
     /**
      * The connection that the link layer must close, by its token, or null. The numbers of the space link run out and cannot
@@ -193,7 +210,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && recorder.isNotEmpty() && !playbackHeld) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && filesOn && files?.transactions?.isNotEmpty() == true) || (linkUp() && recorder.isNotEmpty() && !playbackHeld) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -262,7 +279,10 @@ class FlightCore(
         val before = linkWithheld
         linkWithheld = spaceLink?.withheld()
         if (linkWithheld != before) log("space link: " + (linkWithheld?.let { "not offered, $it" } ?: "offered again"))
-        return if (linkWithheld != null) emptyMap() else mapOf("link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to link.scid))
+        return if (linkWithheld != null) emptyMap() else mapOf(
+            "link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to link.scid),
+            "files" to linkedMapOf("version" to FILES_VERSION, "entity" to link.scid),
+        )
     }
 
     /** hello control object for this platform. */
@@ -325,6 +345,7 @@ class FlightCore(
                 "paired" -> { missionId = o["missionId"] as? String; playbackAck = o["playbackAck"] == true
                     answered = true
                     if (spaceLink != null && linkWithheld == null && !framesOn && (o["link"] as? Number)?.toInt() == SpaceLinkConfig.VERSION) { framesOn = true; spaceLink.open(); log("space link: frames in use") }
+                    filesOn = framesOn && (o["files"] as? Number)?.toInt() == FILES_VERSION
                 }
                 "link_reset" -> spaceLink?.let { resetLink(it, o) } ?: log("ignored control link_reset")
                 "playback_ack" -> {
@@ -363,7 +384,10 @@ class FlightCore(
         for (raw in up.packets) {
             val c = try { PacketCodec.decode(raw).packet } catch (e: PacketException) { log("rejected packet: ${e.message}"); continue }
             safeOnly = up.safeOnly
-            try { if (c is Packet.Command) handleCommand(c) } finally { safeOnly = false }
+            try {
+                if (c is Packet.Command) handleCommand(c)
+                else if (c is Packet.FilePdu && c.fromGround && !up.safeOnly && !up.expedited) receiveFilePdu(c.pdu)
+            } finally { safeOnly = false }
         }
         for (pdu in up.securityReplies) sendPacket(Packet.SecurityReply(clock.utcMs(), false, pdu))
     }
@@ -742,7 +766,7 @@ class FlightCore(
             link == null -> sink.sendBinary(bytes)
             // What waits for the end of the tick has lower sequence counts, so it goes first.
             answerPlain -> { link.flush(SpaceLink.LIVE); sink.sendBinary(bytes) }
-            p is Packet.ImageChunk -> link.send(SpaceLink.IMAGES, bytes)
+            p is Packet.ImageChunk || p is Packet.FilePdu -> link.send(SpaceLink.IMAGES, bytes)
             (p is Packet.Housekeeping && p.playback) || (p is Packet.Sensors && p.playback) -> link.send(SpaceLink.PLAYBACK, bytes)
             else -> link.send(SpaceLink.LIVE, bytes)
         }
@@ -840,6 +864,7 @@ class FlightCore(
                 val count = maxOf(1, (data.size + PacketCodec.MAX_CHUNK - 1) / PacketCodec.MAX_CHUNK)
                 val ranges = List((c.args.size - 2) / 4) { val first = a.short.toInt() and 0xFFFF; first until first + (a.short.toInt() and 0xFFFF) }
                 if (ranges.any { it.isEmpty() || it.last >= count }) return reject(id, Reason.BAD_ARGUMENTS)
+                if (ranges.isEmpty() && filesOn && files != null) return sendPicture(files, id, imgId, data)
                 if (transfers.size >= MAX_TRANSFERS) return reject(id, Reason.BUSY)
                 verify(id, Stage.ACCEPTED, 0)
                 // Every chunk goes out once, however the ranges overlap.
@@ -912,30 +937,147 @@ class FlightCore(
      * with them only [CHUNKS_AT_ONCE] go in one call, and the next tick goes on: other callers get the core in between.
      */
     private fun sendTransfers(now: Long) {
+        syncFiles(now)
+        if (sendChunks(now)) sendFiles(now)
+    }
+
+    /** False while chunks still wait, so that nothing else takes their turn. */
+    private fun sendChunks(now: Long): Boolean {
         var left = if (frames != null) CHUNKS_AT_ONCE else Int.MAX_VALUE
         while (true) {
-            val t = transfers.firstOrNull() ?: return
+            val t = transfers.firstOrNull() ?: return true
             if (!linkUp()) { transfers.removeFirst(); reject(t.commandId, Reason.NO_CONTACT); continue }
             val ready = frames?.ready(SpaceLink.IMAGES) != false
-            if (frames?.runningOut == true) return // ends with the connection, without a final answer
+            if (frames?.runningOut == true) return false // ends with the connection, without a final answer
             if (!ready) { transfers.removeFirst(); reject(t.commandId, Reason.HARDWARE_FAILURE); continue }
             val paced = config.radio != null && linkMode == LinkMode.MISSION
             while (t.next < t.wanted.size) {
-                if ((paced && transmitterFreeAt > now) || left-- == 0) return
+                if ((paced && transmitterFreeAt > now) || left-- == 0) return false
                 val k = t.wanted[t.next++]; val from = k * PacketCodec.MAX_CHUNK
                 val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
                 val link = frames; val sentBefore = link?.framesSent ?: 0L
                 sendPacket(Packet.ImageChunk(clock.utcMs(), false, t.imageId, k, t.chunkCount, t.data.size.toLong(), t.crc, part))
+                val chunkFrames = if (link != null) link.framesSent - sentBefore else 0L
+                sendBesideChunk(now, paced)
                 // Until the last chunk the open frame waits for the next one instead of going out half empty.
+                val flushedFrom = link?.framesSent ?: 0L
                 if (t.next == t.wanted.size) link?.flush(SpaceLink.IMAGES)
-                val bits = if (link != null) (link.framesSent - sentBefore) * SpaceLink.FRAME_BITS.toDouble() else part.size * 8.0
+                // The frames of the chunk and of the flush: the PDU beside it has counted its own.
+                val bits = if (link != null) (chunkFrames + link.framesSent - flushedFrom) * SpaceLink.FRAME_BITS.toDouble() else part.size * 8.0
                 if (paced) transmitterFreeAt += bits * 1000.0 / downlinkBps()
             }
             // The last chunk has to be out before the transfer counts as done.
-            if (paced && transmitterFreeAt > now) return
+            if (paced && transmitterFreeAt > now) return false
             transfers.removeFirst()
             verify(t.commandId, Stage.COMPLETED, 0, u16b(t.imageId) + u16b(t.chunkCount))
         }
+    }
+
+    /** Beside a chunk go the ACKs that are due and one more file PDU, so that chunks do not hold the transactions up. */
+    private fun sendBesideChunk(now: Long, paced: Boolean) {
+        val entity = files ?: return
+        val link = frames ?: return
+        if (!canSendFiles()) return
+        do {
+            val ack = entity.hasAck
+            val sentBefore = link.framesSent
+            val pdu = entity.nextPdu(now) ?: break
+            sendPacket(Packet.FilePdu(pdu))
+            if (paced) transmitterFreeAt += (link.framesSent - sentBefore) * SpaceLink.FRAME_BITS * 1000.0 / downlinkBps()
+        } while (ack)
+        logEnded(entity)
+    }
+
+    // ---------------- pictures by CFDP ----------------
+
+    /** Out of contact, without a ground that takes files or a working VC 2, the transactions stand still (727.0 4.12). */
+    private fun canSendFiles(): Boolean {
+        val link = frames ?: return false
+        return filesOn && linkUp() && link.ready(SpaceLink.IMAGES) && !link.runningOut
+    }
+
+    private fun syncFiles(now: Long) {
+        val entity = files ?: return
+        if (canSendFiles()) return entity.thaw(now)
+        entity.freeze(now)
+        filesIdle = true // a gap gives no transmit credit
+    }
+
+    /** GET_IMAGE without ranges from a ground that takes files. It is complete once the transaction exists. */
+    private fun sendPicture(entity: SenderEntity, id: Long, imageId: Int, data: ByteArray) {
+        val now = clock.monoMs()
+        syncFiles(now)
+        val name = "images/$imageId.jpg"
+        val running = entity.find(name)
+        if (running == null && entity.transactions.size >= MAX_TRANSFERS) return reject(id, Reason.BUSY)
+        verify(id, Stage.ACCEPTED, 0)
+        val link = frames
+        if (link != null && !link.ready(SpaceLink.IMAGES) && !link.runningOut) return reject(id, Reason.HARDWARE_FAILURE)
+        val transaction = running ?: try {
+            entity.start(GROUND_ENTITY, name, name, BytesSource(data), now, listOf(pictureNote(imageId, data)))
+        } catch (e: Exception) {
+            log("picture $imageId not started: ${e.javaClass.simpleName}")
+            null
+        } ?: return reject(id, Reason.HARDWARE_FAILURE)
+        verify(id, Stage.COMPLETED, 0, u16b(imageId) + u16b(0) + u32b(transaction.sequence))
+        frames?.flush(SpaceLink.LIVE) // the answer goes before the first PDU
+        sendTransfers(now)
+    }
+
+    /** Message to user: `KLIM`, real and mission time of the capture, CRC-32 of the picture. */
+    private fun pictureNote(imageId: Int, data: ByteArray): Tlv {
+        val real = images.list().firstOrNull { it.id == imageId }?.capturedUtcMs ?: 0L
+        val mission = captureTimes().firstOrNull { it.startsWith("$imageId,$real,") }?.substringAfterLast(',')?.toLongOrNull() ?: real
+        val note = ByteBuffer.allocate(24).order(ByteOrder.BIG_ENDIAN)
+        note.put("KLIM".toByteArray(Charsets.US_ASCII)).putLong(real).putLong(mission).putInt(Crc.crc32(data).toInt())
+        return Tlv(TlvType.MESSAGE_TO_USER, note.array())
+    }
+
+    private fun captureTimes() = try { kv.getString(KEY_CAPTURE_TIMES)?.lines().orEmpty() } catch (_: Exception) { emptyList() }
+
+    /** The image store keeps the real time only. */
+    private fun rememberCaptureTime(imageId: Int, realMs: Long) {
+        val others = captureTimes().filterNot { it.startsWith("$imageId,") }.takeLast(254)
+        store(KEY_CAPTURE_TIMES, (others + "$imageId,$realMs,${missionUtcMs()}").joinToString("\n"))
+    }
+
+    /** Kept across restarts, and on disk before it is used: the ground must never see one number for two transfers. */
+    private fun nextTransactionNumber(): Long {
+        val next = ((kv.getString(KEY_TRANSACTION)?.toLongOrNull() ?: 0L) + 1) and 0xFFFF_FFFFL
+        kv.putString(KEY_TRANSACTION, next.toString())
+        return next
+    }
+
+    private fun receiveFilePdu(pdu: ByteArray) {
+        val entity = files ?: return
+        if (!filesOn) return log("ignored file PDU: the ground did not take files")
+        val now = clock.monoMs()
+        syncFiles(now)
+        if (!entity.receive(pdu, now)) log("ignored file PDU")
+        logEnded(entity)
+    }
+
+    private fun logEnded(entity: SenderEntity) {
+        for (t in entity.takeEnded()) log("file ${t.sourceName}, transaction ${t.sequence}: ${t.state}, condition ${t.condition}")
+    }
+
+    /** Paced like the chunks: PDUs leave when the transmitter has time, and the last frame goes when there is no more. */
+    private fun sendFiles(now: Long) {
+        val entity = files ?: return
+        val link = frames ?: return
+        if (!canSendFiles()) return
+        val paced = config.radio != null && linkMode == LinkMode.MISSION
+        if (filesIdle) transmitterFreeAt = maxOf(transmitterFreeAt, now.toDouble())
+        var left = FILE_PDUS_AT_ONCE
+        while (true) {
+            if ((paced && transmitterFreeAt > now) || left-- == 0) { filesIdle = false; break }
+            val sentBefore = link.framesSent
+            val pdu = entity.nextPdu(now)
+            if (pdu != null) sendPacket(Packet.FilePdu(pdu)) else link.flush(SpaceLink.IMAGES)
+            if (paced) transmitterFreeAt += (link.framesSent - sentBefore) * SpaceLink.FRAME_BITS * 1000.0 / downlinkBps()
+            if (pdu == null) { filesIdle = true; break }
+        }
+        logEnded(entity)
     }
 
     /** Start a capture without waiting for it. [commandId] is null for a scheduled capture. */
@@ -960,7 +1102,9 @@ class FlightCore(
             if (p == null || p.token != f.token) continue
             when (val r = f.result) {
                 is CaptureResult.Success -> {
-                    val img = images.save(r.jpeg, clock.utcMs()); captureState = 2; pending = null
+                    val real = clock.utcMs()
+                    val img = images.save(r.jpeg, real); captureState = 2; pending = null
+                    if (config.link != null) rememberCaptureTime(img, real)
                     log("capture -> $img")
                     p.commandId?.let { verify(it, Stage.COMPLETED, 0, u16b(img)) }
                 }
@@ -978,6 +1122,7 @@ class FlightCore(
     }
 
     private fun u16b(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())
+    private fun u32b(v: Long) = u16b((v ushr 16).toInt()) + u16b(v.toInt())
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     private fun unhex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 }

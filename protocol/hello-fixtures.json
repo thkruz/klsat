@@ -22,8 +22,9 @@
  },
  {
   "name": "hello-sim-link",
-  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"sim\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":false,\"link\":{\"version\":1,\"scid\":162}},\"device\":{\"manufacturer\":\"KLSAT\",\"model\":\"Simulator\"}}",
+  "text": "{\"type\":\"hello\",\"protocol\":2,\"target\":\"sim\",\"build\":\"0.1.0\",\"capabilities\":{\"battery\":false,\"link\":{\"version\":1,\"scid\":162},\"files\":{\"version\":1,\"entity\":162}},\"device\":{\"manufacturer\":\"KLSAT\",\"model\":\"Simulator\"}}",
   "device": { "manufacturer": "KLSAT", "model": "Simulator" },
-  "link": { "version": 1, "scid": 162 }
+  "link": { "version": 1, "scid": 162 },
+  "files": { "version": 1, "entity": 162 }
  }
 ]
