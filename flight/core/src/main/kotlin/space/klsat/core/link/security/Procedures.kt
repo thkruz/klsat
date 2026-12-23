@@ -27,7 +27,7 @@ private const val ERASE_LOG = 0x4
 private const val SELF_TEST = 0x5
 private const val RESET_ALARM = 0x7
 
-private const val SAFE_VCID = 1
+internal const val SAFE_VCID = 1
 private val SAFE_SPIS = setOf(4, 14)
 
 // Create SA up to and after the first number. Service types and field lengths (EST 1, AST 1, IV 6, SN 6, PL 2, MAC 8 bits),
@@ -152,15 +152,6 @@ internal class Procedures(private val ls: LinkSecurity) {
         return out
     }
 
-    private fun safeChannelWorks(): Boolean {
-        val channel = channelId(ls.scid, SAFE_VCID)
-        return ls.table.values.any {
-            // Too small a window, or hardly any numbers left, and the SA works only in name.
-            it.uplink && it.state == SaState.OPERATIONAL && channel in it.channels && ls.keys.isActive(it.keyId) &&
-                it.window >= TC_WINDOW && it.sequence <= MAX_TC_NUMBER - TC_WINDOW
-        }
-    }
-
     /** Wrong numbers or windows here would shut SAFE out, so only a resynchronization changes them. */
     private fun notForSafe(sa: SecurityAssociation) = need(
         !sa.uplink || (sa.spi !in SAFE_SPIS && sa.channels.none { ((it ushr 6) and 0x3F).toInt() == SAFE_VCID }),
@@ -169,11 +160,11 @@ internal class Procedures(private val ls: LinkSecurity) {
 
     /** Refuses, and undoes, an action that would leave SAFE without an SA (design section 4). */
     private fun safely(action: () -> ByteArray?): ByteArray? {
-        val worked = safeChannelWorks()
+        val worked = ls.safeChannelWorks()
         val keyStates = ls.keys.all().map { it to it.state }
         val sas = ls.table.values.map { Triple(it, it.state to it.lastDirective, it.channels) }
         val reply = action()
-        if (worked && !safeChannelWorks()) {
+        if (worked && !ls.safeChannelWorks()) {
             keyStates.forEach { (k, s) -> k.state = s }
             sas.forEach { (sa, state, channels) ->
                 sa.state = state.first

@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import space.klsat.core.link.SpaceLink
 import space.klsat.core.link.SpaceLinkConfig
+import space.klsat.core.link.SpaceLinkUse
 import space.klsat.core.link.security.KeyFile
 
 /** Static description of the platform the core runs on. */
@@ -137,7 +138,17 @@ class FlightCore(
 
     private val spaceLink = config.link?.let { SpaceLink(it, kv, clock::monoMs, log, sink::sendBinary) }
     /** The ground of this connection answered the hello with `link`. */
-    private var framesOn = false
+    @Volatile private var framesOn = false
+    /** The ground of this connection answered the hello. */
+    @Volatile private var answered = false
+    /** Why the last hello did not offer the space link. */
+    @Volatile private var linkWithheld = spaceLink?.withheld()
+    /** For the status display of a host, which must not wait for the core. */
+    val spaceLinkUse: SpaceLinkUse get() = when {
+        spaceLink == null -> SpaceLinkUse.OFF
+        framesOn -> SpaceLinkUse.IN_USE
+        else -> linkWithheld ?: if (answered) SpaceLinkUse.DECLINED else SpaceLinkUse.WAITING
+    }
     private val frames: SpaceLink? get() = spaceLink?.takeIf { framesOn }
     /** The command being handled came as a plain packet beside the frames, and so does its answer go. */
     private var answerPlain = false
@@ -161,7 +172,7 @@ class FlightCore(
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
     /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
     @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear(); stopFrames() } }
-    private fun stopFrames() { frames?.close(); framesOn = false }
+    private fun stopFrames() { frames?.close(); framesOn = false; answered = false }
 
     @Synchronized fun takeInstruction(): ContactInstruction? = instruction.also { instruction = null }
 
@@ -238,6 +249,15 @@ class FlightCore(
 
     // ---------------- public surface ----------------
 
+    /** The space link for the hello. The host asks for it, and the craft withholds it while SAFE could be lost in it. */
+    private fun linkOffer(): Map<String, Any?> {
+        val link = config.link ?: return emptyMap()
+        val before = linkWithheld
+        linkWithheld = spaceLink?.withheld()
+        if (linkWithheld != before) log("space link: " + (linkWithheld?.let { "not offered, $it" } ?: "offered again"))
+        return if (linkWithheld != null) emptyMap() else mapOf("link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to link.scid))
+    }
+
     /** hello control object for this platform. */
     @Synchronized fun helloJson(): String = Json.write(linkedMapOf(
         "type" to "hello", "protocol" to Build.PROTOCOL_VERSION, "target" to config.target, "build" to config.build,
@@ -248,7 +268,7 @@ class FlightCore(
             "accel" to config.hasAccel, "gyro" to config.hasGyro, "mag" to config.hasMag, "gps" to config.hasGps,
             "imageRanges" to true, "pointing" to (vehicle?.canPoint == true),
             "equipment" to vehicle?.equipment.orEmpty().mapIndexedNotNull { i, s -> (i + 1).takeIf { s != Equipment.NOT_FITTED } },
-        ) + (config.link?.let { mapOf("link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to it.scid)) } ?: emptyMap()),
+        ) + linkOffer(),
     ) + (if (config.deviceManufacturer != null && config.deviceModel != null)
         mapOf("device" to linkedMapOf("manufacturer" to config.deviceManufacturer, "model" to config.deviceModel)) else emptyMap<String, Any?>()) +
         (if (config.craftId != null) mapOf("craft" to linkedMapOf("id" to config.craftId, "name" to (config.craftName ?: config.craftId), "attitudeReference" to if (config.attitudeSource == 2) "inertial" else "bench") + (config.radio?.let { mapOf("radio" to it.json()) } ?: emptyMap())) else emptyMap<String, Any?>()))
@@ -293,7 +313,8 @@ class FlightCore(
             @Suppress("UNCHECKED_CAST")
             when (o["type"]) {
                 "paired" -> { missionId = o["missionId"] as? String; playbackAck = o["playbackAck"] == true
-                    if (spaceLink != null && !framesOn && (o["link"] as? Number)?.toInt() == SpaceLinkConfig.VERSION) { framesOn = true; spaceLink.open(); log("space link: frames in use") }
+                    answered = true
+                    if (spaceLink != null && linkWithheld == null && !framesOn && (o["link"] as? Number)?.toInt() == SpaceLinkConfig.VERSION) { framesOn = true; spaceLink.open(); log("space link: frames in use") }
                 }
                 "link_reset" -> spaceLink?.let { resetLink(it, o) } ?: log("ignored control link_reset")
                 "playback_ack" -> {

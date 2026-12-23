@@ -36,6 +36,21 @@ class SpaceLinkConfig(
     }
 }
 
+/** What a craft does with the space link at the moment. */
+enum class SpaceLinkUse {
+    /** The host did not ask for it. */
+    OFF,
+    /** Not offered: the stored state is damaged, or SAFE could not come through. */
+    DAMAGED,
+    /** Not offered: keys and numbers cannot be stored. */
+    NOT_STORED,
+    /** Offered, and no ground has answered on this connection. */
+    WAITING,
+    IN_USE,
+    /** The ground answered without it, so all packets are plain. */
+    DECLINED,
+}
+
 /** What one CLTU held for the craft: whole space packets with commands, and replies of the security layer. */
 class Uplinked(
     val packets: List<ByteArray> = emptyList(), val securityReplies: List<ByteArray> = emptyList(),
@@ -55,22 +70,38 @@ class SpaceLink(
     private val sendCadu: (ByteArray) -> Unit,
 ) {
     /** One store can serve several craft, and security associations name their spacecraft. */
+    private var storeFails = false
     private val store = object : KeyValueStore {
-        private val prefix = "link.%03x.".format(config.scid)
-        override fun getString(key: String) = kv.getString(prefix + key)
-        private var failing = false
+        private val prefix = linkPrefix(config.scid)
+        /** What cannot be read counts as damaged and not as missing. */
+        override fun getString(key: String) = try { kv.getString(prefix + key) } catch (e: Exception) {
+            log("space link state not read: ${e.javaClass.simpleName}")
+            ""
+        }
         override fun putString(key: String, value: String) = try {
-            kv.putString(prefix + key, value); failing = false
+            kv.putString(prefix + key, value); storeFails = false
         } catch (e: Exception) {
-            if (!failing) log("space link state not saved: ${e.javaClass.simpleName}")
-            failing = true
+            if (!storeFails) log("space link state not saved: ${e.javaClass.simpleName}")
+            storeFails = true
             throw e
         }
     }
     private val security = LinkSecurity(config.scid, store, config.firstKeys)
     init {
         val why = if (security.damaged) "the saved state is damaged" else "the saved numbers belong to other keys"
-        if (security.blocked) log("link security: $why, nothing is sent or accepted until link_reset")
+        val so = if (config.allowReset) "nothing is sent or accepted until link_reset" else "the space link is not offered and packets are plain"
+        if (security.blocked) log("link security: $why, $so")
+    }
+
+    /**
+     * Why the craft must not offer the link in its next hello, or null when it may. SAFE has to come through, so a craft
+     * that nobody can reset over the connection asks for plain packets as soon as its state is damaged or not stored.
+     */
+    fun withheld(): SpaceLinkUse? = when {
+        config.allowReset -> null
+        !security.safeChannelWorks() -> SpaceLinkUse.DAMAGED
+        storeFails && !security.save() -> SpaceLinkUse.NOT_STORED
+        else -> null
     }
     private val farm = saved(KEY_FARM, 3)?.takeIf { it[1] < 2 }?.let { Farm1(vr = it[0], lockout = it[1] == 1, farmB = it[2]) } ?: Farm1()
     private var farmSaved = farmState()
@@ -198,7 +229,11 @@ class SpaceLink(
     private fun saveFarm() { val now = farmState(); if (now != farmSaved && save(KEY_FARM, now)) farmSaved = now }
 
     /** The store logs a failure; frame counts and FARM-1 go on without it, because the ground can set them right. */
-    private fun save(key: String, value: String) = try { store.putString(key, value); true } catch (_: Exception) { false }
+    private fun save(key: String, value: String): Boolean {
+        // Without the state of link security beside them these values look like a damaged state after a restart.
+        if (!security.stored && !security.save()) return false
+        return try { store.putString(key, value); true } catch (_: Exception) { false }
+    }
 
     /** [size] numbers of a stored list. A damaged one is as good as none: the ground sets both right. */
     private fun saved(key: String, size: Int): List<Int>? {

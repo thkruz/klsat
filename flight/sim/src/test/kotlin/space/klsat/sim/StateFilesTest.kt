@@ -20,13 +20,13 @@ class StateFilesTest {
     @Test
     fun twoCraftInOneFolderKeepTheirOwnState() {
         val one = store("klsat-1", 0x0A1); val two = store("klsat-2", 0x0A2)
-        one.putString("counts", "1"); one.putString("link.0a1.farm", "1:0:1")
-        two.putString("counts", "2"); two.putString("link.0a2.farm", "2:0:2")
+        one.putString("counts", "1"); one.putString("link.0a1.sdls.state", "1:0:1")
+        two.putString("counts", "2"); two.putString("link.0a2.sdls.state", "2:0:2")
         one.putString("other", "3")
         one.close(); two.close()
-        store("klsat-1", 0x0A1).run { assertEquals("1", getString("counts")); assertEquals("1:0:1", getString("link.0a1.farm")); assertEquals("3", getString("other")) }
-        store("klsat-2", 0x0A2).run { assertEquals("2", getString("counts")); assertEquals("2:0:2", getString("link.0a2.farm")); assertNull(getString("other")) }
-        assertEquals(setOf<Any>("counts", "other"), file("craft-klsat-1.properties").keys); assertEquals(setOf<Any>("link.0a1.farm"), file("link-0a1.properties").keys)
+        store("klsat-1", 0x0A1).run { assertEquals("1", getString("counts")); assertEquals("1:0:1", getString("link.0a1.sdls.state")); assertEquals("3", getString("other")) }
+        store("klsat-2", 0x0A2).run { assertEquals("2", getString("counts")); assertEquals("2:0:2", getString("link.0a2.sdls.state")); assertNull(getString("other")) }
+        assertEquals(setOf<Any>("counts", "other"), file("craft-klsat-1.properties").keys); assertEquals(setOf<Any>("link.0a1.sdls.state"), file("link-0a1.properties").keys)
     }
 
     @Test
@@ -62,6 +62,33 @@ class StateFilesTest {
     }
 
     @Test
+    fun aDamagedLinkFileIsNeverNew() {
+        val f = File(folder, "link-0a1.properties")
+        for (text in listOf("", "\u0000\u0000\u0000", "#Mon\nlink.0a1.sdls.state={}\n\u0000", "#only a date\n", "link.0a1.farm=1:0:0\n", "link.0a1.sdls.state=\n")) {
+            f.writeText(text)
+            val e = assertFailsWith<StateUnreadable>(text) { store("klsat-1", 0x0A1) }
+            assertTrue(f.name in e.message!! && "kv.properties" !in e.message!!, e.message); assertEquals(text, f.readText())
+        }
+        File(folder, "kv.properties").writeText("counts=1\n")
+        val e = assertFailsWith<StateUnreadable> { store("klsat-1", 0x0A1) }
+        assertTrue(f.name in e.message!! && "kv.properties" in e.message!!, e.message)
+        assertTrue(f.delete()); store("klsat-1", 0x0A1).close() // nothing stays locked
+    }
+
+    @Test
+    fun anOldFileThatIsDamagedIsNamed() {
+        val old = File(folder, "kv.properties")
+        for (text in listOf("counts=\\u00zz", "", "\u0000\u0000", "counts=1\nlink.0a1.farm=1:0:0\n")) {
+            old.writeText(text)
+            val e = assertFailsWith<StateUnreadable>(text) { store("klsat-1", 0x0A1) }
+            assertTrue(old.name in e.message!!, e.message); assertEquals(text, old.readText())
+            assertFalse(File(folder, "link-0a1.properties").exists())
+        }
+        old.delete(); store("klsat-1", 0x0A1).run { putString("counts", "1"); putString("link.0a1.sdls.state", "{}"); close() }
+        old.writeText("counts=\\u00zz"); assertEquals("1", store("klsat-1", 0x0A1).getString("counts"), "it is not needed any more")
+    }
+
+    @Test
     fun anotherProcessIsRefusedToo() {
         store("klsat-1", 0x0A1)
         val java = File(System.getProperty("java.home"), "bin/java").path
@@ -74,15 +101,15 @@ class StateFilesTest {
     fun theOldFileIsReadOnce() {
         val old = File(folder, "kv.properties")
         fun write(vararg v: Pair<String, String>) = old.outputStream().use { o -> Properties().also { it.putAll(v.toMap()) }.store(o, null) }
-        write("counts" to "7", "link.0a1.farm" to "7:0:0", "link.0a2.farm" to "8:0:0")
+        write("counts" to "7", "link.0a1.sdls.state" to "7:0:0", "link.0a2.sdls.state" to "8:0:0")
         store("klsat-1", 0x0A1).run {
-            assertEquals("7", getString("counts")); assertEquals("7:0:0", getString("link.0a1.farm")); assertNull(getString("link.0a2.farm"))
+            assertEquals("7", getString("counts")); assertEquals("7:0:0", getString("link.0a1.sdls.state")); assertNull(getString("link.0a2.sdls.state"))
             putString("counts", "9"); close()
         }
-        assertEquals(setOf<Any>("link.0a1.farm"), file("link-0a1.properties").keys, "stored before the first change")
-        write("counts" to "1", "link.0a1.farm" to "1:0:0", "link.0a2.farm" to "8:0:0")
-        store("klsat-1", 0x0A1).run { assertEquals("9", getString("counts")); assertEquals("7:0:0", getString("link.0a1.farm")) }
-        assertEquals("8:0:0", store("klsat-2", 0x0A2).getString("link.0a2.farm")); assertTrue(old.exists())
+        assertEquals(setOf<Any>("link.0a1.sdls.state"), file("link-0a1.properties").keys, "stored before the first change")
+        write("counts" to "1", "link.0a1.sdls.state" to "1:0:0", "link.0a2.sdls.state" to "8:0:0")
+        store("klsat-1", 0x0A1).run { assertEquals("9", getString("counts")); assertEquals("7:0:0", getString("link.0a1.sdls.state")) }
+        assertEquals("8:0:0", store("klsat-2", 0x0A2).getString("link.0a2.sdls.state")); assertTrue(old.exists())
     }
 
     /** The core on the real store: numbers go on after a restart, and the craft without the link does not touch the link file. */

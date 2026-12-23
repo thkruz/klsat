@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.thread
 import kotlin.test.*
 import space.klsat.core.*
+import space.klsat.core.link.security.KeyFile
 import space.klsat.core.link.security.bytesOf
 import space.klsat.core.link.security.pdu
 import space.klsat.core.link.security.testKey
@@ -81,13 +82,91 @@ class SpaceLinkFaultsTest {
             val disk = Disk().apply { map["link.0a1.sdls.state"] = text }
             val r = LinkRig(disk); r.connect(link = null); r.step(1500)
             assertTrue(r.log.any { "the saved state is damaged" in it })
+            assertTrue(offered(r), "the ground can reset it")
             assertTrue(r.plain.any { it.packet is Packet.Housekeeping })
             r.send(r.packet(Opcode.PING)); r.step(50); assertEquals(done, r.answers(r.plain).map { it.stage })
+            r.send(r.packet(Opcode.SET_MODE, 1)); assertEquals(done, plainSafe(r))
             r.disconnect(); r.connect(); r.step(1500)
+            assertEquals(emptyList(), plainSafe(r), "with frames in use a plain packet is ignored")
             assertTrue(r.ground.frames.isNotEmpty() && r.ground.frames.all { it.vc == 7 })
             assertEquals(emptyList(), safe(r))
             r.core.onText(reset(50)); newKeys(r.ground, 50)
             assertEquals(done, safe(r)); assertEquals(done, r.command(Opcode.PING))
+        }
+    }
+
+    /** The phone: nobody can reset it over the connection. */
+    private fun noReset() = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, KeyFile.parse(linkTestKeys()))
+    private fun offered(r: LinkRig) = "\"link\":{" in r.texts.last { "\"hello\"" in it }
+    private fun plainSafe(r: LinkRig): List<Int> { r.send(r.packet(Opcode.SET_MODE, 0)); r.step(50); return r.answers(r.plain).map { it.stage } }
+
+    @Test
+    fun aCraftWithoutResetOffersNoDamagedLink() {
+        val good = Disk().also { connected(LinkRig(it, link = noReset())) }.map.getValue("link.0a1.sdls.state")
+        val stopped = good.replace("OPERATIONAL", "KEYED"); assertNotEquals(good, stopped)
+        val other = good.replaceFirst(Regex("\"print\":\"[^\"]*\""), "\"print\":\"0\""); assertNotEquals(good, other)
+        for (text in listOf("", "{", "\u0000\u0000", "unreadable", stopped, other)) {
+            // Also when the ground asks for frames without an offer.
+            for (answer in listOf(null, "1")) {
+                val disk = Disk().apply { map["link.0a1.sdls.state"] = text }
+                val r = LinkRig(disk, link = noReset()); assertEquals(SpaceLinkUse.DAMAGED, r.core.spaceLinkUse)
+                r.connect(link = answer); r.step(1500)
+                assertFalse(offered(r)); assertEquals(SpaceLinkUse.DAMAGED, r.core.spaceLinkUse)
+                assertTrue(r.ground.frames.isEmpty() && r.plain.any { it.packet is Packet.Housekeeping })
+                r.send(r.packet(Opcode.SET_MODE, 1)); r.step(50); assertEquals(1, r.core.mode)
+                assertEquals(done, plainSafe(r)); assertEquals(0, r.core.mode)
+            }
+        }
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadIsDamagedAndNotNew() {
+        val disk = Disk()
+        val kv = object : KeyValueStore by disk { override fun getString(key: String) = if (key.startsWith("link.")) throw java.io.IOException("no") else disk.getString(key) }
+        val r = LinkRig(kv, link = noReset()); r.connect(); r.step(1500)
+        assertFalse(offered(r)); assertEquals(done, plainSafe(r))
+        assertNull(disk.map["link.0a1.sdls.state"])
+    }
+
+    @Test
+    fun afterAFailedWriteTheNextHelloHasNoOffer() {
+        val disk = Disk(); val r = connected(LinkRig(disk, link = noReset())); assertTrue(offered(r))
+        assertEquals(SpaceLinkUse.IN_USE, r.core.spaceLinkUse)
+        disk.full = true; assertEquals(refused, r.command(Opcode.PING)); assertEquals(done, safe(r), "SAFE runs in the link")
+        r.disconnect(); r.connect(); r.step(200)
+        assertFalse(offered(r)); assertEquals(SpaceLinkUse.NOT_STORED, r.core.spaceLinkUse); assertEquals(done, plainSafe(r))
+        disk.full = false
+        r.disconnect(); r.connect(); r.step(200)
+        assertTrue(offered(r)); assertEquals(done, r.command(Opcode.PING)); assertEquals(done, safe(r))
+        r.disconnect(); r.connect(link = null); r.step(200)
+        assertEquals(SpaceLinkUse.DECLINED, r.core.spaceLinkUse); assertEquals(done, plainSafe(r))
+        assertEquals(SpaceLinkUse.OFF, LinkRig(link = null).core.spaceLinkUse)
+        // The simulator still offers it.
+        val sim = connected(LinkRig(Disk().also { it.full = true })); assertTrue(offered(sim))
+    }
+
+    @Test
+    fun countsAreNotStoredWithoutTheLinkState() {
+        val disk = Disk(); var refuse = true
+        val kv = object : KeyValueStore by disk { override fun putString(key: String, value: String) { if (refuse && key.endsWith("sdls.state")) throw java.io.IOException("full"); disk.putString(key, value) } }
+        val r = connected(LinkRig(kv)); r.disconnect()
+        assertTrue(disk.map.keys.none { it.startsWith("link.") }, "${disk.map.keys}")
+        refuse = false; r.connect(); r.step(3000); r.disconnect()
+        assertTrue("link.0a1.sdls.state" in disk.map.keys && "link.0a1.tmCounts" in disk.map.keys)
+    }
+
+    @Test
+    fun aKeyWhoseLastNumberIsTheEndOfTheHalfIsRefusedInAReset() {
+        val end = 0x7FFF_FFFFL
+        // The uplink keys of reset(50) again, with new downlink keys.
+        val sameUplink = (131..133).fold(linkTestKeys(50)) { t, id -> t.replace("%02x".format(id + 50).repeat(32), "%02x".format(id + 90).repeat(32)) }
+        for ((last, ok) in listOf(end - 1 to true, end to false)) {
+            val r = connected(); r.ground.lastTc.clear()
+            val from = reset(50).replace("\"1\":1,", "\"1\":$last,")
+            r.core.onText(from); newKeys(r.ground, 50); r.ground.lastTc[1] = last - 1
+            assertEquals(done, r.command(Opcode.PING)) // takes the number `last`
+            r.core.onText("""{"type":"link_reset","keys":$sameUplink,"tcNumbersFrom":{"1":1,"2":1,"4":1}}""")
+            assertEquals(ok, "\"ok\":true" in r.texts.last { "link_reset_ack" in it }, "last number $last")
         }
     }
 

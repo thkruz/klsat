@@ -12,6 +12,9 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Properties
 import space.klsat.core.KeyValueStore
+import space.klsat.core.link.linkPrefix
+import space.klsat.core.link.readLinkFile
+import space.klsat.core.link.readProperties
 
 /** Another program has the file. */
 class StateInUse(message: String) : Exception(message)
@@ -19,11 +22,14 @@ class StateInUse(message: String) : Exception(message)
 /** A state file that cannot be read. Nothing is replaced: its numbers may still be needed. */
 class StateUnreadable(message: String) : Exception(message)
 
-/** A properties file that belongs to this process until [close]. */
-private class StateFile(private val file: File, private val what: String) : Closeable {
+/** The file that all craft shared before. */
+private const val OLD_FILE = "kv.properties"
+
+/** A properties file that belongs to this process until [close]. [read] throws when the text is damaged. */
+private class StateFile(private val file: File, private val what: String, read: (ByteArray) -> Properties) : Closeable {
     private val lockFile = RandomAccessFile(File(file.path + ".lock"), "rw")
     val isNew: Boolean
-    val props = Properties()
+    val props: Properties
 
     init {
         val lock = try { lockFile.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
@@ -32,9 +38,11 @@ private class StateFile(private val file: File, private val what: String) : Clos
             throw StateInUse("another simulator already runs $what in this folder (${file.path} is in use). Stop it, or start another craft. A copy of the same craft in another folder repeats its keys and numbers.")
         }
         isNew = !file.exists()
-        if (!isNew) try { file.inputStream().use { props.load(it) } } catch (e: Exception) {
+        props = if (isNew) Properties() else try { read(file.readBytes()) } catch (e: Exception) {
             close()
-            throw StateUnreadable("the state file ${file.path} cannot be read (${e.message}). Move it away to start $what with a new state, then resynchronize link security.")
+            val old = File(file.absoluteFile.parentFile, OLD_FILE)
+            val both = if (old.exists()) " Move ${old.path} away too: it can hold older values of the same craft, and they would be used again." else ""
+            throw StateUnreadable("the state file ${file.path} cannot be read (${e.message}). Move it away to start $what with a new state, then resynchronize link security.$both")
         }
     }
 
@@ -69,20 +77,26 @@ class FileKeyValueStore(folder: File, craftId: String, scid: Int?) : KeyValueSto
     init {
         folder.mkdirs()
         // The file that all craft shared before. It is read for a new state only, and it stays for the other craft.
-        val old = Properties()
-        File(folder, "kv.properties").let { if (it.exists()) it.inputStream().use(old::load) }
+        val oldFile = File(folder, OLD_FILE)
+        fun <T> readOld(read: (ByteArray) -> T): T = try { read(oldFile.readBytes()) } catch (e: Exception) {
+            throw StateUnreadable("the old state file ${oldFile.path} cannot be read (${e.message}). Move it away to start without its values, then resynchronize link security.")
+        }
+        val old by lazy { if (oldFile.exists()) readOld(::readProperties) else Properties() }
         fun StateFile.take(names: (String) -> Boolean) { for (name in old.stringPropertyNames()) if (names(name)) props[name] = old.getProperty(name) }
         val name = craftId.map { if (it.isLetterOrDigit() && it.code < 128 || it == '-') "$it" else "_%04x".format(it.code) }.joinToString("")
-        craft = StateFile(File(folder, "craft-$name.properties"), "craft $craftId")
+        craft = StateFile(File(folder, "craft-$name.properties"), "craft $craftId") { bytes -> Properties().also { it.load(bytes.inputStream()) } }
         try {
+            if (craft.isNew) craft.take { !it.startsWith(LINK) }
             link = scid?.let { id ->
                 val hex = "%03x".format(id)
-                StateFile(File(folder, "link-$hex.properties"), "spacecraft ID 0x$hex").also { f ->
-                    if (f.isNew) f.take { it.startsWith("$LINK$hex.") }
-                    if (f.isNew && !f.props.isEmpty) f.writeForGood()
+                StateFile(File(folder, "link-$hex.properties"), "spacecraft ID 0x$hex") { readLinkFile(it, id) }.also { f ->
+                    try {
+                        if (f.isNew) f.take { it.startsWith(linkPrefix(id)) }
+                        if (!f.props.isEmpty && f.isNew) { readOld { readLinkFile(it, id) }; f.writeForGood() }
+                    } catch (e: Exception) { f.close(); throw e }
                 }
             }
-            if (craft.isNew) { craft.take { !it.startsWith(LINK) }; if (!craft.props.isEmpty) craft.write() }
+            if (craft.isNew && !craft.props.isEmpty) craft.write()
         } catch (e: Exception) { craft.close(); throw e }
     }
 

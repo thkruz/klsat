@@ -4,6 +4,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import space.klsat.core.Json
 import space.klsat.core.KeyValueStore
+import space.klsat.core.link.LINK_STATE
 
 enum class FrameStatus { OK, BAD_SPI, BAD_MAC, BAD_SEQUENCE }
 
@@ -30,7 +31,7 @@ internal const val MAX_TC_NUMBER = 0xFFFF_FFFFL
 internal const val MAX_TC_SET = MAX_TC_NUMBER / 2
 internal const val MAX_TM_SET = (1L shl 61) - 1
 internal const val LOG_CAPACITY = 64
-private const val STORE_KEY = "sdls.state"
+private const val STORE_KEY = LINK_STATE
 private const val STATE_VERSION = 2
 
 private val UPLINK_SPIS = setOf(1, 2, 4)
@@ -92,6 +93,10 @@ class LinkSecurity(
 
     private var unsaved = false
 
+    /** The store holds a state, be it an old one. */
+    internal var stored = false
+        private set
+
     var lastRefusal: String? = null
         internal set
 
@@ -101,6 +106,7 @@ class LinkSecurity(
             install(firstKeys, emptyMap())
             save()
         } else {
+            stored = true
             restore(saved)
         }
     }
@@ -319,6 +325,16 @@ class LinkSecurity(
         log.addLast(SecurityEvent(code, spi, number))
     }
 
+    /** Whether a working association serves uplink VC 1, on which SAFE comes. */
+    internal fun safeChannelWorks(): Boolean {
+        val channel = channelId(scid, SAFE_VCID)
+        return !blocked && table.values.any {
+            // Too small a window, or hardly any numbers left, and the SA works only in name.
+            it.uplink && it.state == SaState.OPERATIONAL && channel in it.channels && keys.isActive(it.keyId) &&
+                it.window >= TC_WINDOW && it.sequence <= MAX_TC_NUMBER - TC_WINDOW
+        }
+    }
+
     /** Stores an alarm that is not on disk yet. */
     fun close() { if (unsaved && !blocked) save() }
 
@@ -348,7 +364,7 @@ class LinkSecurity(
                     },
                 ),
         )
-        return try { store.putString(STORE_KEY, text); unsaved = false; true } catch (_: Exception) { false }
+        return try { store.putString(STORE_KEY, text); unsaved = false; stored = true; true } catch (_: Exception) { false }
     }
 
     private fun restore(text: String) {

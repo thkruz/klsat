@@ -501,6 +501,17 @@ any other craft 0x0A0). The ground accepts with `"link":1` in `paired`. From the
 message is one CADU (flight to ground) or one CLTU (ground to flight). Each new connection needs its own `paired`. Without
 the offer or the answer, or with another version, everything is as without this section. Protocol version stays 2.
 
+SAFE must always be able to arrive. A craft that does not allow `link_reset`, such as a phone, therefore decides anew for each
+hello. It leaves the offer out, and ignores a `"link":1`, when
+
+- its stored state is damaged or cannot be read, or the numbers belong to other keys,
+- no association for uplink VC 1 works, or
+- its last attempt to store keys or numbers failed. It tries once more before the hello and offers the link if that works.
+
+Then all packets are plain, SAFE among them. A write that fails during a connection does not end the link: SAFE is still
+carried out, and the next hello has no offer. A craft that allows `link_reset` always makes the offer, because the ground can
+repair its state.
+
 ### Downlink
 
 - **CADU, 1279 octets:** marker 1ACFFC1D, then five interleaved Reed-Solomon (255,223) codewords, randomized.
@@ -590,7 +601,7 @@ with a valid number for all six SPIs.
 - Keys 131 to 133 must be new to the craft.
 - An uplink key that is new starts with the number asked for, however high the last one was.
 - An uplink key that the craft has had before only goes forward, so the number in the answer can be higher than asked. It is
-  refused when its numbers have reached the upper half of the range.
+  refused when the last number taken with it is 2^31 - 1 or higher.
 - If the stored state was damaged, all session keys must be new. The craft then knows only its first keys as old ones, so it
   cannot refuse others that it had before. The ground must always send keys it has never used.
 
@@ -599,9 +610,11 @@ A craft that does not allow the reset, such as a phone, answers with `ok` false.
 A craft that lost its state starts again with its first keys and takes any number inside the window, so it cannot tell an old
 frame from a new one. Send `link_reset` before the first command to it.
 
-**A phone** has no `link_reset`. When its keys or numbers no longer match those of the ground, there are two ways out: run the
-ground without the link capability, so that everything goes as plain packets, or clear the app's data and the ground's link
-state for that craft, so that both start with the first keys. Clearing also deletes what else the app has stored.
+**A phone** has no `link_reset`. When its state is damaged it does not offer the link, and everything goes as plain packets.
+When its keys or numbers no longer match those of the ground, the phone cannot know that, and still offers the link: the ground
+then has to answer without `link`, which gives plain packets. To use the link again after either fault, clear the app's data
+and the ground's link state for that craft, so that both start with the first keys. Clearing only one of them does not work.
+Clearing the app's data also deletes what else the app has stored.
 
 ### What the craft remembers
 
@@ -617,8 +630,10 @@ stored in one write, and each procedure that changes them is stored before its r
 - **Frame counts** are stored up to 128 ahead. After the end of a connection they go on without a gap; after a crash they jump.
 - **FARM-1** is stored with frames that pass security, and at the end of a connection. Refused frames cause no write.
 
-If the stored numbers belong to other keys than the stored keys, or the stored state is damaged, the craft sends only idle
-frames and refuses every uplink frame until `link_reset`. Plain packets work as before on a connection without the link.
+If the stored numbers belong to other keys than the stored keys, or the stored state is damaged, a craft that allows
+`link_reset` sends only idle frames and refuses every uplink frame until then. Plain packets, SAFE too, work as before on a
+connection without the link. A craft without `link_reset` does not offer the link (see Agreement).
+A stored state that is there but empty, or without the keys and numbers, is damaged and never a new one.
 Damaged frame counts or FARM-1 start from zero.
 
 ### Channels without an association
