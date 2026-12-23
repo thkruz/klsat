@@ -79,6 +79,29 @@ class EquipmentTest {
         }
     }
 
+    private val low = Stage.REJECTED to Reason.LOW_BATTERY
+
+    @Test fun commandingSafeDoesNotLiftTheBatteryProtection() {
+        val r = Rig(); r.send(Opcode.SET_MODE, 1); r.soc(20f); r.run(200); assertEquals(ok, r.send(Opcode.SET_MODE, 0))
+        assertEquals(ModeReason.LOW_BATTERY, r.status().control!!.modeReason)
+        for (mode in listOf(0, 2)) {
+            assertEquals(ok, r.send(Opcode.SET_MODE, mode)); assertEquals(low, r.set(Equipment.HEATER, Equipment.HEATER_ON))
+            assertEquals(low, r.send(Opcode.SET_POINTING, Pointing.OFF)); assertEquals(low, r.send(Opcode.SET_POINTING, Pointing.NADIR)); assertEquals(ok, r.send(Opcode.SET_POINTING, Pointing.SUN))
+        }
+        assertEquals(ModeReason.COMMAND, r.status().control!!.modeReason)
+    }
+
+    @Test fun aLowBatteryActsInEveryMode() {
+        for (mode in listOf(0, 2)) {
+            val r = Rig(); assertEquals(ok, r.send(Opcode.SET_MODE, mode)); assertEquals(ok, r.set(Equipment.HEATER, Equipment.HEATER_ON)); assertEquals(ok, r.send(Opcode.SET_POINTING, Pointing.NADIR))
+            r.soc(35f); r.run(200); assertEquals(Equipment.HEATER_ON, r.status().equipment!![0], "between the limits nothing happens"); assertEquals(ok, r.set(Equipment.HEATER, Equipment.HEATER_ON))
+            r.soc(20f); val s = r.status()
+            assertEquals(Equipment.HEATER_AUTO, s.equipment!![0]); assertEquals(Pointing.SUN, s.pointing!!.target); assertEquals(ModeReason.COMMAND, s.control!!.modeReason, "the mode did not change")
+            r.soc(35f); r.run(200); assertEquals(low, r.set(Equipment.HEATER, Equipment.HEATER_ON), "not before the upper limit")
+            r.soc(45f); r.run(200); assertEquals(ok, r.set(Equipment.HEATER, Equipment.HEATER_ON)); assertEquals(ok, r.send(Opcode.SET_POINTING, Pointing.NADIR))
+        }
+    }
+
     private class Flown(val batteryC: Double, val heater: Double, val loadW: Double, val worstSunDeg: Double)
     /** Two orbits after the craft has settled, with [set] done at their start. */
     private fun fly(vararg faults: Fault, set: (Vehicle) -> Unit = {}): Flown {
@@ -171,6 +194,18 @@ class EquipmentTest {
         val r = Rig(mode = "MISSION"); val id = r.store(); r.send(Opcode.GET_IMAGE, 0, id); r.run(400); val sent = r.chunks().size; assertTrue(sent in 1..39)
         r.schedule("MISSION", contact = false); r.run(3000); assertEquals(sent, r.chunks().size); assertEquals(Stage.REJECTED to Reason.NO_CONTACT, r.last())
         r.schedule("MISSION"); r.run(200); assertEquals(sent, r.chunks().size, "nothing goes on by itself")
+    }
+
+    @Test fun aClosedConnectionEndsTheTransferAndTheSameCommandCanRunAgain() {
+        for (replaced in listOf(false, true)) {
+            val r = Rig(mode = "MISSION"); val first = Any(); r.core.linkOpened(first); val id = r.store(); r.set(Equipment.DOWNLINK_RATE, Equipment.RATE_LOW)
+            val get = PacketCodec.encode(Packet.Command(r.clock.utcMs(), 500, Opcode.GET_IMAGE, byteArrayOf(0, id.toByte())), 0)
+            r.core.onBinary(get); r.run(2000); val sent = r.chunks().size; assertTrue(sent in 1..39)
+            if (!replaced) r.core.linkClosed(first)
+            r.core.linkOpened(Any()); r.run(12_000)
+            assertEquals(sent, r.chunks().size); assertEquals(Stage.ACCEPTED, r.last().first, "no final answer")
+            r.core.onBinary(get); assertEquals(Stage.ACCEPTED to Reason.NONE, r.last()); r.run(12_000); assertEquals(sent + 40, r.chunks().size); assertEquals(ok, r.last())
+        }
     }
 
     @Test fun theBlockSurvivesTheCodecAndIsOptional() {

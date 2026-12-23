@@ -269,8 +269,7 @@ has turned: a turn takes minutes, and APID 11 shows the angle that is left. Adde
 | 1 | SUN | the solar panels face the Sun; the target after a start of the flight program |
 | 2 | NADIR | the camera looks straight down, with the flight direction at the top of its picture |
 
-The target stays until the next command, a restart of the flight program or a low battery. When a low battery puts the
-craft into SAFE, the target becomes SUN, and OFF and NADIR are rejected with reason 10 until the battery has recovered.
+The target stays until the next command, a restart of the flight program or a low battery (see Low battery).
 
 ### Equipment
 
@@ -290,14 +289,14 @@ equipment follows: a heater with a failed switch keeps the setting it was given 
 the same field of APID 2.
 
 Setting 0 is what the craft has after a start of the flight program. Settings stay until the next command, through a new
-schedule too. When a low battery puts the craft into SAFE, the heater goes back to AUTO, and ON is rejected with reason 10
-until the battery has recovered.
+schedule too. A low battery puts the heater back to AUTO (see Low battery).
 
 A craft with a radio in MISSION link mode sends image chunks at its downlink rate, counted in real seconds whatever the
 schedule's rate. GET_IMAGE then completes when the last chunk is out. A change of the rate acts on a picture already on its
-way. Up to 4 pictures wait for the transmitter, the one being sent included, and one more is rejected with reason 6. When contact ends first, GET_IMAGE is
-rejected with reason 4 after its acceptance, and the ground asks again for the chunks it misses. Without a radio, and in
-ENGINEERING link mode, the chunks go out at once.
+way. Up to 4 pictures wait for the transmitter, the one being sent included, and one more is rejected with reason 6. When
+contact ends first, GET_IMAGE is rejected with reason 4 after its acceptance, and the ground asks again for the chunks it
+misses. When the connection closes first, the rest is dropped without a final answer, and the same command id can run again.
+Without a radio, and in ENGINEERING link mode, the chunks go out at once.
 
 ### Simulated failures
 
@@ -325,6 +324,11 @@ A craft may carry a battery rule with two limits. When BATT_SOC (the effective v
 the lower limit in NOMINAL, the craft goes to SAFE by itself, in contact or not. It never returns by itself: the ground
 commands NOMINAL. Below the upper limit it refuses that command with reason 10. The rule does nothing while BATT_SOC is
 stale or unavailable. A craft without the rule changes mode only on command. KLSAT-2 uses 30 and 40 percent.
+
+In every mode, a fall below the lower limit also sets the pointing target to SUN and the battery heater to AUTO. From then
+until BATT_SOC reaches the upper limit, SET_POINTING OFF and NADIR and SET_EQUIPMENT HEATER ON are rejected with reason 10.
+HEATER OFF is allowed: it saves power, but the battery may freeze, and then it takes no charge. A repeated SET_MODE SAFE
+leaves the reason of the mode at low battery while BATT_SOC is below the upper limit.
 
 ### Power save (mode 2)
 

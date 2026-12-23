@@ -104,12 +104,12 @@ class FlightCore(
         const val ENVIRONMENT_STEP_S = 10.0
     }
 
-    /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
     /** A picture on its way down at the radio's bit rate. [next] is the index in [wanted] of the chunk to send next. */
     private class Transfer(val commandId: Long, val imageId: Int, val data: ByteArray, val crc: Long, val chunkCount: Int, val wanted: List<Int>, var next: Int = 0)
     private val transfers = ArrayDeque<Transfer>()
     /** When the transmitter has finished the chunks sent so far, in monotonic ms. */
     private var transmitterFreeAt = 0.0
+    /** An in-flight capture. [commandId] is null for a scheduled on-board capture. */
     private class PendingCapture(val token: Long, val commandId: Long?, val startMono: Long)
     private class Finished(val token: Long, val result: CaptureResult)
 
@@ -138,8 +138,9 @@ class FlightCore(
     var lastCommandMono: Long? = null; private set
 
     /** The link layer reports its connection here; [token] identifies the socket, so a late close of an old one is ignored. */
-    @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++ }
-    @Synchronized fun linkClosed(token: Any) { if (linkToken === token) linkToken = null }
+    @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear() }
+    /** Pictures on their way end without a final answer, so the same command can run again: nobody got the rest. */
+    @Synchronized fun linkClosed(token: Any) { if (linkToken === token) { linkToken = null; transfers.clear() } }
 
     @Synchronized fun takeInstruction(): ContactInstruction? = instruction.also { instruction = null }
 
@@ -518,15 +519,24 @@ class FlightCore(
     /** Below the charge that a return to NOMINAL needs. */
     private fun batteryTooLow() = config.lowBattery?.let { r -> chargePct(clock.monoMs())?.let { it < r.nominalFromPct } } ?: false
 
+    /** The charge fell below the lower limit and has not reached the upper one since. */
+    private var batteryLow = false
+    /** Commands that would drain the battery are refused, in every mode. */
+    private fun savingBattery() = batteryLow && batteryTooLow()
+
     /** Save the battery without waiting for the ground. The way back to NOMINAL is always a command. */
     private fun checkBattery(now: Long) {
         val rule = config.lowBattery ?: return
-        if (mode != 1 || (chargePct(now) ?: return) >= rule.safeBelowPct) return
-        mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
-        // The panels are what fills it again.
+        val pct = chargePct(now) ?: return
+        if (pct >= rule.nominalFromPct) batteryLow = false
+        if (pct >= rule.safeBelowPct) return
+        val isNew = !batteryLow; batteryLow = true
+        // The panels are what fills it again. Doing this at every check also catches what was set while the charge was unknown.
         if (vehicle?.canPoint == true) vehicle.setPointing(Pointing.SUN)
         // A heater left on drains the battery; one left off lets it freeze, and a frozen battery takes no charge.
-        vehicle?.setEquipment(Equipment.HEATER, Equipment.HEATER_AUTO)
+        if (isNew || vehicle?.equipment?.get(Equipment.HEATER - 1) == Equipment.HEATER_ON) vehicle?.setEquipment(Equipment.HEATER, Equipment.HEATER_AUTO)
+        if (mode != 1) return
+        mode = 0; modeReason = ModeReason.LOW_BATTERY; refreshModel()
         log("low battery: NOMINAL to SAFE")
     }
 
@@ -676,7 +686,9 @@ class FlightCore(
                 if (interval != null && interval > ENG_INTERVAL_MAX_S) return reject(id, Reason.BAD_ARGUMENTS)
                 if (m == 1 && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
                 verify(id, Stage.ACCEPTED, 0)
-                mode = m; modeReason = ModeReason.COMMAND
+                // SAFE again changes nothing about why the craft is there.
+                if (!(m == 0 && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow())) modeReason = ModeReason.COMMAND
+                mode = m
                 if (interval != null) { engineeringIntervalS = interval; kv.putString(KEY_ENG_INTERVAL, interval.toString()) }
                 kv.putString(KEY_POWER_SAVE, if (m == MODE_POWER_SAVE) "1" else "0")
                 refreshModel()
@@ -745,7 +757,7 @@ class FlightCore(
                 if (c.args.size != 1) return reject(id, Reason.BAD_ARGUMENTS)
                 val target = c.args[0].toInt() and 0xFF
                 // Saving the battery comes first until it has recovered.
-                if (target in listOf(Pointing.OFF, Pointing.NADIR) && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
+                if (target in listOf(Pointing.OFF, Pointing.NADIR) && savingBattery()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setPointing(target)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
             }
@@ -753,7 +765,7 @@ class FlightCore(
                 // args: u8 item, u8 setting, see Equipment. Not kept across restarts: a restarted craft has setting 0 everywhere.
                 if (c.args.size != 2) return reject(id, Reason.BAD_ARGUMENTS)
                 val item = c.args[0].toInt() and 0xFF; val setting = c.args[1].toInt() and 0xFF
-                if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && mode == 0 && modeReason == ModeReason.LOW_BATTERY && batteryTooLow()) return reject(id, Reason.LOW_BATTERY)
+                if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && savingBattery()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setEquipment(item, setting)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
                 if (item == Equipment.DOWNLINK_RATE) sendSimState(clock.monoMs())
