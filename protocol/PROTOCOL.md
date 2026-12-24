@@ -733,7 +733,7 @@ per real second. The flight side runs the schedule from its own monotonic clock 
 receipt of the schedule, so it keeps running with no link. Event kinds: AOS, LOS, ECLIPSE_ENTER,
 ECLIPSE_EXIT, PENUMBRA_ENTER, PENUMBRA_EXIT, CAPTURE. Penumbra counts as sunlit for generation.
 When mission time passes `validForS`, contact and sun become unknown, operator commands are
-rejected with reason 8 and charging hardware is left alone.
+rejected with reason 8 and charging hardware is left alone. PING is the exception: the flight still accepts it then.
 
 Behavior without contact in MISSION link mode: the flight side stops sending live packets,
 records housekeeping and sensors at 1 Hz in two bounded recorders (600 frames each, oldest dropped), still runs

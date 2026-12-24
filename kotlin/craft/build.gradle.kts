@@ -12,4 +12,8 @@ dependencies {
     api(project(":flight:core"))
     testImplementation(kotlin("test"))
 }
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // The tests read the shared cases, so a changed case has to run them again.
+    inputs.dir(file("../../conformance"))
+}

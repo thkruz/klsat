@@ -1,0 +1,71 @@
+{
+ "about": "What the craft does by itself when the battery runs low. Format: ../README.md",
+ "cases": [
+  {"name":"goes-to-safe-and-stays","source":"PROTOCOL.md, Low battery","lowBattery":{"safeBelowPct":30,"nominalFromPct":40}, "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"command":{"id":2,"op":6,"args":"0041f000000258"},"expect":{"replies":[[2,1,0,""],[2,2,0,""]]}},
+    {"runMs":1100,"expect":{"housekeeping":{"mode":1}}},
+    {"command":{"id":3,"op":6,"args":"0041e800000258"},"expect":{"replies":[[3,1,0,""],[3,2,0,""]]}},
+    {"runMs":1000,"expect":{"housekeeping":{"mode":0}}},
+    {"command":{"id":4,"op":6,"args":"0042b400000258"},"expect":{"replies":[[4,1,0,""],[4,2,0,""]]}},
+    {"runMs":5000,"expect":{"housekeeping":{"mode":0}}},
+    {"command":{"id":5,"op":2,"args":"01"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}}
+  ]},
+  {"name":"refuses-nominal","source":"PROTOCOL.md, Low battery","lowBattery":{"safeBelowPct":30,"nominalFromPct":40}, "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":6,"args":"00421c00000258"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"runMs":200},
+    {"command":{"id":2,"op":2,"args":"01"},"expect":{"replies":[[2,3,10,""]]}},
+    {"command":{"id":3,"op":2,"args":"00"},"expect":{"replies":[[3,1,0,""],[3,2,0,""]]}},
+    {"command":{"id":4,"op":6,"args":"00422000000258"},"expect":{"replies":[[4,1,0,""],[4,2,0,""]]}},
+    {"runMs":200},
+    {"command":{"id":5,"op":2,"args":"01"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}}
+  ]},
+  {"name":"acts-without-contact","source":"PROTOCOL.md, Low battery: in contact or not","lowBattery":{"safeBelowPct":30,"nominalFromPct":40}, "steps": [
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":false,"sun":2},"events":[{"tS":5,"kind":"AOS"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":2,"op":6,"args":"00412000000258"},"expect":{"replies":[[2,1,0,""],[2,2,0,""]]}},
+    {"runMs":5100,"expect":{"housekeeping":{"mode":0}}}
+  ]},
+  {"name":"no-rule","source":"PROTOCOL.md, Low battery: a craft without the rule", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":6,"args":"003f8000000258"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"runMs":200},
+    {"command":{"id":2,"op":2,"args":"01"},"expect":{"replies":[[2,1,0,""],[2,2,0,""]]}},
+    {"runMs":5100,"expect":{"housekeeping":{"mode":1}}}
+  ]},
+  {"name":"stale-charge-does-nothing","source":"PROTOCOL.md, Low battery: stale or unavailable","lowBattery":{"safeBelowPct":30,"nominalFromPct":40},"batteryPolicy":0, "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":1100,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"quality":2}}}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"runMs":1000,"expect":{"housekeeping":{"mode":1}}}
+  ]},
+  {"name":"saves-power-with-hardware","source":"PROTOCOL.md, Low battery: pointing and heater","craft":"klsat-2", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"command":{"id":2,"op":10,"args":"02"},"expect":{"replies":[[2,1,0,""],[2,2,0,""]]}},
+    {"command":{"id":3,"op":11,"args":"0101"},"expect":{"replies":[[3,1,0,""],[3,2,0,""]]}},
+    {"runMs":1100,"expect":{"craftStatus":{"control":{"modeReason":1},"pointing":{"target":2},"equipment":[1,0,0,0]}}},
+    {"command":{"id":4,"op":6,"args":"0041e800000258"},"expect":{"replies":[[4,1,0,""],[4,2,0,""]]}},
+    {"runMs":1000,"expect":{"housekeeping":{"mode":0},"craftStatus":{"control":{"modeReason":2},"pointing":{"target":1},"equipment":[0,0,0,0]}}},
+    {"command":{"id":5,"op":6,"args":"00421c00000258"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}},
+    {"runMs":1000},
+    {"command":{"id":6,"op":2,"args":"01"},"expect":{"replies":[[6,3,10,""]]}},
+    {"command":{"id":7,"op":10,"args":"00"},"expect":{"replies":[[7,3,10,""]]}},
+    {"command":{"id":8,"op":10,"args":"02"},"expect":{"replies":[[8,3,10,""]]}},
+    {"command":{"id":9,"op":10,"args":"01"},"expect":{"replies":[[9,1,0,""],[9,2,0,""]]}},
+    {"command":{"id":10,"op":11,"args":"0101"},"expect":{"replies":[[10,3,10,""]]}},
+    {"command":{"id":11,"op":11,"args":"0102"},"expect":{"replies":[[11,1,0,""],[11,2,0,""]]}},
+    {"command":{"id":12,"op":11,"args":"0100"},"expect":{"replies":[[12,1,0,""],[12,2,0,""]]}},
+    {"command":{"id":13,"op":2,"args":"00"},"expect":{"replies":[[13,1,0,""],[13,2,0,""]]}},
+    {"runMs":1000,"expect":{"craftStatus":{"control":{"modeReason":2}}}},
+    {"command":{"id":14,"op":6,"args":"00422000000258"},"expect":{"replies":[[14,1,0,""],[14,2,0,""]]}},
+    {"runMs":1000},
+    {"command":{"id":15,"op":10,"args":"02"},"expect":{"replies":[[15,1,0,""],[15,2,0,""]]}},
+    {"command":{"id":16,"op":11,"args":"0101"},"expect":{"replies":[[16,1,0,""],[16,2,0,""]]}},
+    {"command":{"id":17,"op":2,"args":"01"},"expect":{"replies":[[17,1,0,""],[17,2,0,""]]}},
+    {"runMs":1000,"expect":{"housekeeping":{"mode":1},"craftStatus":{"control":{"modeReason":1}}}}
+  ]}
+ ]
+}

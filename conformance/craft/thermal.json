@@ -1,0 +1,32 @@
+{
+ "about": "Heat from the Earth and the balance with sunlight. Format: ../README.md",
+ "earthView": { "source": "reference.py: added up over the visible disk of the Earth", "tolerance": 0.001, "cases": [
+   {"distanceEarthRadii": 1.05, "angleDeg": 0, "share": 0.9070401613320616},
+   {"distanceEarthRadii": 1.05, "angleDeg": 30, "share": 0.7925133227843605},
+   {"distanceEarthRadii": 1.05, "angleDeg": 60, "share": 0.5604018385115871},
+   {"distanceEarthRadii": 1.05, "angleDeg": 80, "share": 0.3905005978603475},
+   {"distanceEarthRadii": 1.05, "angleDeg": 90, "share": 0.3088927612535605},
+   {"distanceEarthRadii": 1.05, "angleDeg": 100, "share": 0.23299472677431182},
+   {"distanceEarthRadii": 1.05, "angleDeg": 120, "share": 0.10688175784553677},
+   {"distanceEarthRadii": 1.05, "angleDeg": 180, "share": 0.0},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 0, "share": 0.8597342590761461},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 30, "share": 0.746935119632501},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 60, "share": 0.5116908481679963},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 80, "share": 0.34526400460441803},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 90, "share": 0.2672228734013707},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 100, "share": 0.1959727172380237},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 120, "share": 0.08182371862994568},
+   {"distanceEarthRadii": 1.0785, "angleDeg": 180, "share": 0.0},
+   {"distanceEarthRadii": 2.0, "angleDeg": 0, "share": 0.2500005076964078},
+   {"distanceEarthRadii": 2.0, "angleDeg": 30, "share": 0.21650679062410774},
+   {"distanceEarthRadii": 2.0, "angleDeg": 60, "share": 0.12500025384821062},
+   {"distanceEarthRadii": 2.0, "angleDeg": 80, "share": 0.05469572981593088},
+   {"distanceEarthRadii": 2.0, "angleDeg": 90, "share": 0.028829946753829286},
+   {"distanceEarthRadii": 2.0, "angleDeg": 100, "share": 0.01128359723863961},
+   {"distanceEarthRadii": 2.0, "angleDeg": 120, "share": 0.0},
+   {"distanceEarthRadii": 2.0, "angleDeg": 180, "share": 0.0}
+ ]},
+ "balance": { "source": "Closed form: absorbed sunlight and electric heat equal the heat radiated by the whole body", "tolerance": 0.5, "cases": [
+   {"change": {"thermal": {"faceToInsideWPerK": 20, "insideToBatteryWPerK": 20}}, "toSun": [1, 0, 0], "sunlightWm2": 1361, "insideW": 2, "batteryW": 0.5, "stepS": 0.5, "steps": 400000, "meanFaceC": -8.655706803423755}
+ ]}
+}
