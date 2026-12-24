@@ -4,9 +4,9 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 
 | Folder | What it holds |
 |---|---|
-| `flight/core` | Spacecraft state, command validation, duplicate handling, power, schedules, telemetry and the packet codec. Plain Kotlin, no Android. |
-| `flight/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
-| `flight/sim` | The flight core as a desktop program |
+| `kotlin/core` | Spacecraft state, command validation, duplicate handling, power, schedules, telemetry and the packet codec. Plain Kotlin, no Android. |
+| `kotlin/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
+| `kotlin/sim` | The flight core as a desktop program |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
 
 The Android app that runs the same core on a phone is a separate, private project.
@@ -37,7 +37,7 @@ Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit 
 ./gradlew -q :flight:sim:run --args="--host localhost --token dev --craft klsat-2"
 ```
 
-`--craft` also takes the path of a profile file. Start from [klsat-2.json](flight/craft/src/main/resources/space/klsat/craft/profiles/klsat-2.json). Each component in `sources` has one of these values:
+`--craft` also takes the path of a profile file. Start from [klsat-2.json](kotlin/craft/src/main/resources/space/klsat/craft/profiles/klsat-2.json). Each component in `sources` has one of these values:
 
 | Source | Meaning |
 |---|---|
