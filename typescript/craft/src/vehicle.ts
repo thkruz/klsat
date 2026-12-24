@@ -164,6 +164,7 @@ export class Vehicle implements VehicleModel {
   setEquipment(item: number, setting: number): boolean {
     const settings = Equipment.SETTINGS[item - 1];
     if (settings === undefined || this.setting(item) === Equipment.NOT_FITTED || !Number.isInteger(setting) || setting < 0 || setting >= settings) return false;
+    if (item === Equipment.DOWNLINK_RATE && setting === Equipment.RATE_RELAY && this.profile.radio?.downlinkRelayBps === undefined) return false;
     this.set(item, setting);
     return true;
   }

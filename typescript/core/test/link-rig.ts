@@ -2,7 +2,7 @@ import { concat, equalBytes, toHex, uint, uintBig } from '../src/bytes.ts';
 import { decodePacket, encodePacket } from '../src/codec.ts';
 import type { Decoded, Verification } from '../src/codec.ts';
 import { FlightCore } from '../src/flight-core.ts';
-import type { FlightConfig } from '../src/flight-core.ts';
+import type { FlightConfig, FlightHost } from '../src/flight-core.ts';
 import { crc16, rsEncode, tmRandomize } from '../src/link/coding.ts';
 import { gcmOpen } from '../src/link/security/crypto.ts';
 import type { SpaceLinkConfig } from '../src/link/space-link.ts';
@@ -112,6 +112,7 @@ export interface LinkRigOptions {
   /** Null for a craft without the link. */
   link?: SpaceLinkConfig | null;
   store?: KeyValueStore; camera?: FakeCamera; config?: Partial<FlightConfig>; images?: MemoryImageStore; ground?: TestGround;
+  clock?: FakeClock; host?: Partial<FlightHost>;
 }
 /** The simulator's link takes a reset, the phone's does not. */
 export const simLink = (): SpaceLinkConfig => ({ scid: SCID, keys: testKeys(), allowReset: true });
@@ -119,7 +120,7 @@ export const phoneLink = (): SpaceLinkConfig => ({ scid: SCID, keys: testKeys() 
 
 /** A core with the link, its sink and a ground. */
 export class LinkRig {
-  readonly clock = new FakeClock();
+  readonly clock: FakeClock;
   texts: string[] = [];
   /** Binary messages that are no CADU. */
   readonly plain: Decoded[] = [];
@@ -133,11 +134,12 @@ export class LinkRig {
   private token: object = {};
 
   constructor(o: LinkRigOptions = {}) {
+    this.clock = o.clock ?? new FakeClock();
     this.ground = o.ground ?? new TestGround();
     this.images = o.images ?? new MemoryImageStore();
     const link = o.link === undefined ? simLink() : o.link;
     this.core = new FlightCore({ ...o.config, ...(link ? { link } : {}) }, {
-      clock: this.clock, store: o.store ?? new MemoryStore(), images: this.images, camera: o.camera ?? new FakeCamera(), log: (t) => this.log.push(t),
+      clock: this.clock, store: o.store ?? new MemoryStore(), images: this.images, camera: o.camera ?? new FakeCamera(), log: (t) => this.log.push(t), ...o.host,
       sink: {
         sendText: (t) => { this.texts.push(t); },
         sendBinary: (b) => {

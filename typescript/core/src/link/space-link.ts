@@ -9,7 +9,7 @@ import { LinkSecurity, TC_SECURITY_HEADER, TM_SECURITY_HEADER, type TcResult } f
 import { TRAINING_KEYS } from './security/training-keys.ts';
 import { decodeTcFrame, TcReassembler, TcRejected } from './tc-frame.ts';
 import type { TcFrame } from './tc-frame.ts';
-import { IDLE_VC, TM_FRAME_LENGTH, TmChannel } from './tm-channel.ts';
+import { IDLE_VC, PACKET_VCS, TM_FRAME_LENGTH, TmChannel } from './tm-channel.ts';
 
 export const SPACE_LINK_VERSION = 1;
 /** The IDs are for simulation and not assigned by SANA. */
@@ -130,6 +130,14 @@ export class SpaceLink {
   /** Until [framesSent] gets here, the stored counts are ahead of the used ones. */
   private countsReach = 0;
   private countsFailedAt: number | null = null;
+  /** Time that one frame takes at a slow rate, or null when frames leave as soon as they are full. */
+  private frameMs: number | null = null;
+  /** When a slow transmitter has sent its frame. */
+  private lineFreeAt = 0;
+  /** Channels that a slow transmitter serves before their next frame is full. */
+  private readonly due = new Set<number>();
+  /** Whether the recorder or pictures went last. */
+  private lastBulk: number = Vc.IMAGES;
 
   constructor(config: SpaceLinkConfig, kv: KeyValueStore, host: SpaceLinkHost) {
     if (!Number.isInteger(config.scid) || config.scid < 0 || config.scid > 1023) throw new RangeError(`spacecraft ID ${config.scid}`);
@@ -170,12 +178,18 @@ export class SpaceLink {
 
   // ---------------- downlink ----------------
 
-  /** Queues a packet; frames that are full go out. Without a working security association nothing may be sent. */
-  send(vc: number, packet: Uint8Array): void {
+  /**
+   * Queues a packet; frames that are full go out, at a slow rate by turns. [urgent] matters at a slow rate only: the
+   * packet does not wait for its frame to be full. Without a working security association nothing may be sent.
+   */
+  send(vc: number, packet: Uint8Array, urgent = false): void {
     const atMost = Math.floor(packet.length / 1000) + 2;
     if (this.usable(vc, atMost)) {
       this.silent.delete(vc);
-      this.emit(vc, () => this.channel.send(vc, packet), atMost);
+      if (this.slow) {
+        this.channel.queue(vc, packet);
+        if (urgent) this.due.add(vc);
+      } else this.emit(vc, () => this.channel.send(vc, packet), atMost);
     } else if (!this.silent.has(vc)) {
       this.silent.add(vc);
       this.host.log(`virtual channel ${vc} has no working security association, or its numbers cannot be stored: its packets are dropped`);
@@ -184,18 +198,77 @@ export class SpaceLink {
 
   /** Whether packets on [vc] can leave now. */
   ready(vc: number): boolean { return this.usable(vc); }
-  flush(vc: number): void { if (this.usable(vc)) this.emit(vc, () => this.channel.flush(vc)); }
+  /** Sends the frame that is not full yet. At a slow rate it goes when it is its turn. */
+  flush(vc: number): void {
+    if (!this.usable(vc)) return;
+    if (!this.slow) this.emit(vc, () => this.channel.flush(vc));
+    else if (this.waiting(vc)) this.due.add(vc);
+  }
+
+  /**
+   * [bps] for a transmitter so slow that a frame takes longer than a tick: frames then leave one at a time and back to
+   * back, each when the one before it is through. With null they leave as soon as they are full.
+   */
+  setSlowRate(bps: number | null): void {
+    const frameMs = bps === null ? null : (FRAME_BITS * 1000) / bps;
+    if (frameMs === this.frameMs) return;
+    this.frameMs = frameMs;
+    if (frameMs === null) this.release();
+    else if (this.waiting(Vc.LIVE)) this.due.add(Vc.LIVE); // the answer to the command that chose the rate
+  }
+  /** Whether frames wait for their turn. Out of contact there is no transmission to wait for. */
+  get slow(): boolean { return this.frameMs !== null && this.transmitting; }
+  waiting(vc: number): boolean { return this.channel.waiting(vc) > 0; }
+  hasFrame(vc: number): boolean { return this.channel.hasFrame(vc); }
+
+  /** What waited for a slow transmitter. */
+  private release(): void {
+    this.due.clear();
+    for (const vc of PACKET_VCS) {
+      const atMost = Math.floor(this.channel.waiting(vc) / 1000) + 2;
+      if (this.waiting(vc) && this.usable(vc, atMost)) this.emit(vc, () => this.channel.flush(vc), atMost);
+    }
+  }
+
+  private sendInTurn(frameMs: number): void {
+    const now = this.host.nowMs();
+    if (this.lineFreeAt < now - frameMs) this.lineFreeAt = now; // a gap gives no transmit credit
+    for (; this.lineFreeAt <= now; this.lineFreeAt += frameMs) {
+      const vc = this.nextInTurn();
+      if (vc === null) { this.idle(); continue; }
+      this.emit(vc, () => [this.channel.take(vc)]);
+      if (vc !== Vc.LIVE) this.lastBulk = vc;
+      if (!this.waiting(vc)) this.due.delete(vc);
+    }
+  }
+
+  /**
+   * Full frames and those that are due go first: live telemetry, then the recorder and pictures by turns. Otherwise a
+   * live frame goes with what there is, so that telemetry is not older than it has to be. Null is an idle frame.
+   */
+  private nextInTurn(): number | null {
+    const bulk = this.lastBulk === Vc.PLAYBACK ? [Vc.IMAGES, Vc.PLAYBACK] : [Vc.PLAYBACK, Vc.IMAGES];
+    const usable = [Vc.LIVE, ...bulk].filter((vc) => this.usable(vc)), newFsr = !same(this.security.fsr(), this.reportedFsr);
+    if (newFsr && !usable.includes(Vc.LIVE)) return null; // only an idle frame can carry the report then
+    const ready = usable.find((vc) => this.hasFrame(vc) || (this.due.has(vc) && this.waiting(vc)));
+    if (ready !== undefined) return ready;
+    if (usable.includes(Vc.LIVE) && (this.waiting(Vc.LIVE) || newFsr)) return Vc.LIVE;
+    return usable.find((vc) => this.waiting(vc)) ?? null;
+  }
 
   /** Call when it is known whether the transmitter is on, before the packets of a tick. */
   transmitter(on: boolean): void {
     if (this.transmitting === on) return;
     this.transmitting = on;
+    this.due.clear();
+    this.lineFreeAt = this.host.nowMs();
     if (on) this.reportAgain();
     else this.channel.drop();
   }
 
   /** Images are flushed by whoever sends them. */
   endOfTick(): void {
+    if (this.slow) return this.sendInTurn(this.frameMs!);
     this.flush(Vc.LIVE);
     this.flush(Vc.PLAYBACK);
     if (!this.transmitting) return;
@@ -213,6 +286,7 @@ export class SpaceLink {
   /** The connection is gone and parts of packets with it. All states and numbers stay. */
   close(): void {
     this.channel.drop();
+    this.due.clear();
     this.segments.clear();
     this.runningOut = false;
     if (this.countsReach > this.framesSent) this.saveCounts(0);

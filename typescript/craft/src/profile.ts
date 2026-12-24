@@ -165,12 +165,14 @@ function radio(r: Obj): RadioSpec {
   const downlinkBps = positive(down.bitRateBps, 'downlink bitRateBps');
   const low = down.lowBitRateBps == null ? undefined : positive(down.lowBitRateBps, 'lowBitRateBps');
   need(low === undefined || low < downlinkBps, 'lowBitRateBps must be under bitRateBps');
+  const relay = down.relayBitRateBps == null ? undefined : positive(down.relayBitRateBps, 'relayBitRateBps');
+  need(relay === undefined || (low !== undefined && relay < low), 'relayBitRateBps needs a lowBitRateBps above it');
   return {
     downlinkHz: positive(down.frequencyHz, 'downlink frequencyHz'), transmitW: positive(down.powerW, 'powerW'), downlinkBps,
     downlinkRequiredEbN0Db: num(down.requiredEbN0Db, 'downlink requiredEbN0Db'),
     uplinkHz: positive(up.frequencyHz, 'uplink frequencyHz'), receiveNoiseK: positive(up.systemTemperatureK, 'systemTemperatureK'),
     uplinkBps: positive(up.bitRateBps, 'uplink bitRateBps'), uplinkRequiredEbN0Db: num(up.requiredEbN0Db, 'uplink requiredEbN0Db'),
-    lineLossDb: notNegative(r.lineLossDb, 'lineLossDb'), antennas, downlinkLowBps: low,
+    lineLossDb: notNegative(r.lineLossDb, 'lineLossDb'), antennas, downlinkLowBps: low, downlinkRelayBps: relay,
   };
 }
 

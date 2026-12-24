@@ -132,6 +132,9 @@ data class CraftProfile(
                     positive(up["frequencyHz"], "uplink frequencyHz"), positive(up["systemTemperatureK"], "systemTemperatureK"), positive(up["bitRateBps"], "uplink bitRateBps"), num(up["requiredEbN0Db"], "uplink requiredEbN0Db"),
                     num(r["lineLossDb"], "lineLossDb").also { require(it >= 0) { "lineLossDb must not be negative" } }, antennas,
                     (down["lowBitRateBps"])?.let { v -> positive(v, "lowBitRateBps").also { require(it < positive(down["bitRateBps"], "bitRateBps")) { "lowBitRateBps must be under bitRateBps" } } },
+                    (down["relayBitRateBps"])?.let { v ->
+                        positive(v, "relayBitRateBps").also { require(down["lowBitRateBps"] != null && it < positive(down["lowBitRateBps"], "lowBitRateBps")) { "relayBitRateBps needs a lowBitRateBps above it" } }
+                    },
                 )
             }
             fun camera(c: Map<*, *>): CameraSpec {

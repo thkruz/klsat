@@ -92,6 +92,7 @@ class Vehicle(private val profile: CraftProfile, private val orbit: Orbit, priva
     fun setting(item: Int) = settings[item - 1]
     override fun setEquipment(item: Int, setting: Int): Boolean {
         if (item !in 1..Equipment.COUNT || settings[item - 1] == Equipment.NOT_FITTED || setting !in 0 until Equipment.SETTINGS[item - 1]) return false
+        if (item == Equipment.DOWNLINK_RATE && setting == Equipment.RATE_RELAY && profile.radio?.downlinkRelayBps == null) return false
         settings[item - 1] = setting
         return true
     }

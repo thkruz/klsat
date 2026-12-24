@@ -11,5 +11,5 @@ const withCraft: WithCraft = (id, host) => {
   return core;
 };
 const cases = ['commands', 'schedule', 'battery'].flatMap(flightCases).filter((c) => c.craft !== undefined);
-it('has cases with a craft', () => expect(cases.length).toBe(3));
+it('has cases with a craft', () => expect(cases.length).toBe(4));
 it.each(cases.map((c) => [`${c.file}: ${c.name}`, c] as const))('%s', (_, c) => runCase(c, withCraft));

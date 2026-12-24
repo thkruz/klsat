@@ -57,9 +57,11 @@ class EquipmentTest {
 
     @Test fun refusesWhatTheCraftDoesNotHaveOrKnow() {
         val r = Rig()
-        for (a in listOf(intArrayOf(), intArrayOf(1), intArrayOf(1, 0, 0), intArrayOf(0, 0), intArrayOf(5, 0), intArrayOf(255, 0), intArrayOf(1, 3), intArrayOf(2, 2), intArrayOf(3, 2), intArrayOf(4, 2), intArrayOf(4, 255)))
+        for (a in listOf(intArrayOf(), intArrayOf(1), intArrayOf(1, 0, 0), intArrayOf(0, 0), intArrayOf(5, 0), intArrayOf(255, 0), intArrayOf(1, 3), intArrayOf(2, 2), intArrayOf(3, 3), intArrayOf(4, 2), intArrayOf(4, 255)))
             assertEquals(bad, r.send(Opcode.SET_EQUIPMENT, *a), a.toList().toString())
         assertEquals(listOf(0, 0, 0, 0), r.status().equipment)
+        val twoRates = Rig(profile.copy(radio = profile.radio!!.copy(downlinkRelayBps = null)))
+        assertEquals(listOf(ok, bad), listOf(1, 2).map { twoRates.set(Equipment.DOWNLINK_RATE, it) })
         val plain = Rig(profile.copy(equipment = emptySet(), radio = profile.radio!!.copy(downlinkLowBps = null)))
         assertEquals(listOf(1), plain.offered()); assertEquals(bad, plain.set(Equipment.GYRO, 1)); assertEquals(bad, plain.set(Equipment.DOWNLINK_RATE, 0)); assertEquals(bad, plain.set(Equipment.CAMERA_COVER, 1)); assertEquals(ok, plain.set(Equipment.HEATER, 1))
         assertEquals(listOf(1, 2, 3), Rig(pictures = null).offered(), "no camera, no cover")
@@ -219,6 +221,8 @@ class EquipmentTest {
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"spareGyro\"", "\"spareWheel\"")) }
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("[\"spareGyro\", \"cameraCover\"]", "\"spareGyro\"")) }
         assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"lowBitRateBps\": 125000", "\"lowBitRateBps\": 2000000")) }
+        assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"relayBitRateBps\": 8000", "\"relayBitRateBps\": 125000")) }
+        assertFailsWith<IllegalArgumentException> { CraftProfile.parse(json.replace("\"lowBitRateBps\": 125000,", "")) }
         assertEquals(emptySet(), CraftProfile.parse(json.replace("\"equipment\"", "\"other\"")).equipment)
     }
 }

@@ -124,7 +124,7 @@ class CraftTest {
 
     @Test fun theHelloCarriesTheRadioOfTheSharedFixture() {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
-        val shared = (Json.parse(file.readText()) as List<*>).map { Json.parse((it as Map<*, *>)["text"] as String) as Map<*, *> }.first { it["craft"] != null }
+        val shared = (Json.parse(file.readText()) as List<*>).map { it as Map<*, *> }.single { it["name"] == "hello-sim-klsat-2-relay-rate" }.let { Json.parse(it["text"] as String) as Map<*, *> }
         val r = Rig(); r.core.sendHello()
         assertEquals("hello", r.sink.texts[0]["type"]); assertEquals(shared["craft"], r.sink.texts[0]["craft"])
         assertEquals("sim_state", r.sink.texts[1]["type"], "the state follows the hello at once")

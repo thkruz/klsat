@@ -53,6 +53,8 @@ export const GROUND_ENTITY = 1n;
 export const FILES_VERSION = 1;
 export const HK_PERIOD_MS = 1000;
 export const ATT_PERIOD_MS = 200;
+/** At the relay rate: attitude every second at most, and a recorded frame is repeated when no confirmation can still be on its way. */
+const RELAY_ATT_PERIOD_MS = 1000, RELAY_RESEND_MS = 8000;
 const ATT_PERIOD_MIN_MS = 100, ATT_PERIOD_MAX_MS = 2000;
 /** GPS packet period (APID 10), real milliseconds. */
 export const GPS_PERIOD_MS = 5000;
@@ -371,7 +373,7 @@ export class FlightCore {
     if (!state) return;
     this.sendText({
       type: 'sim_state', utcMs, rate: this.schedule?.rate ?? 1, linkMode: this.linkMode, transmitting: this.linkUp,
-      rKm: state.rKm, vKmS: state.vKmS, q: state.q, downlinkBitRateBps: this.lowRate ? this.downlinkBps : undefined,
+      rKm: state.rKm, vKmS: state.vKmS, q: state.q, downlinkBitRateBps: this.chosenBps,
     });
   }
 
@@ -592,6 +594,7 @@ export class FlightCore {
     this.lastTick = now;
     if (this.uplinkUntil !== null && now >= this.uplinkUntil) this.uplinkUntil = null;
     this.frames?.transmitter(this.linkUp);
+    this.setSlowRate();
     if (now >= this.nextSimState || this.linkUp !== this.simStateLinkUp) { this.simStateLinkUp = this.linkUp; this.sendSimState(now); }
     this.updateGps();
     this.pollCapture(now);
@@ -600,7 +603,11 @@ export class FlightCore {
     this.checkBattery(now);
     if (this.linkUp && !this.recorder.isEmpty && this.canPlayBack()) {
       const send = (p: Packet): number => this.send(p);
-      if (this.playbackAck) this.recorder.sendWindow(now, send); else this.recorder.dump(send);
+      // At the relay rate one frame waits and the others stay here, so that little is lost with the contact.
+      const room = (): boolean => !(this.frames?.slow && this.frames.hasFrame(Vc.PLAYBACK));
+      if (this.playbackAck) this.recorder.sendWindow(now, send, this.relayRate ? RELAY_RESEND_MS : undefined, room);
+      else this.recorder.dump(send, room);
+      if (this.frames?.slow) this.frames.flush(Vc.PLAYBACK);
     }
     if (now - this.nextHk > 5 * HK_PERIOD_MS) this.nextHk = now;
     for (; now >= this.nextHk; this.nextHk += HK_PERIOD_MS) {
@@ -609,14 +616,17 @@ export class FlightCore {
       this.sendOrRecord(this.sensorsPacket(now, lag));
       this.sendCraftStatus(lag);
     }
-    if (this.attPeriodMs === 0 || now - this.nextAtt > 5 * this.attPeriodMs) this.nextAtt = now;
-    for (; this.attPeriodMs > 0 && now >= this.nextAtt; this.nextAtt += this.attPeriodMs) this.sendAttitude(now, now - this.nextAtt);
+    const attPeriodMs = this.attPeriodMs && this.relayRate ? Math.max(this.attPeriodMs, RELAY_ATT_PERIOD_MS) : this.attPeriodMs;
+    if (attPeriodMs === 0 || now - this.nextAtt > 5 * attPeriodMs) this.nextAtt = now;
+    this.nextAtt = Math.min(this.nextAtt, now + attPeriodMs); // the relay rate has ended
+    for (; attPeriodMs > 0 && now >= this.nextAtt; this.nextAtt += attPeriodMs) this.sendAttitude(now, now - this.nextAtt);
     if (this.nextGps === null || now - this.nextGps > 5 * GPS_PERIOD_MS) this.nextGps = now;
     for (; now >= this.nextGps; this.nextGps += GPS_PERIOD_MS) if (this.linkUp) this.send(this.gpsPacket(now - this.nextGps));
     if (!this.frames) return;
     this.frames.endOfTick();
     if (this.frames.runningOut && !this.closing) {
       this.closing = true;
+      this.setSlowRate(); // the answers go at once
       this.log('space link: numbers run out and cannot be stored, the connection has to close');
     }
   }
@@ -925,7 +935,8 @@ export class FlightCore {
     else if (this.answerPlain) {
       link.flush(Vc.LIVE); // what waits for the end of the tick has lower sequence counts, so it goes first
       this.host.sink.sendBinary(bytes);
-    } else link.send(p.kind === 'imageChunk' || p.kind === 'filePdu' ? Vc.IMAGES : p.kind !== 'command' && p.playback ? Vc.PLAYBACK : Vc.LIVE, bytes);
+    } else link.send(p.kind === 'imageChunk' || p.kind === 'filePdu' ? Vc.IMAGES : p.kind !== 'command' && p.playback ? Vc.PLAYBACK : Vc.LIVE, bytes,
+      p.kind === 'verification' || p.kind === 'linkSecurityReply');
     return n;
   }
 
@@ -1052,7 +1063,7 @@ export class FlightCore {
         if (item === Equipment.HEATER && setting === Equipment.HEATER_ON && this.savingBattery) return Reason.LOW_BATTERY;
         if (!this.vehicle!.setEquipment(item, setting)) return Reason.BAD_ARGUMENTS;
         done();
-        if (item === Equipment.DOWNLINK_RATE) this.sendSimState(this.clock.monoMs());
+        if (item === Equipment.DOWNLINK_RATE) { this.setSlowRate(); this.sendSimState(this.clock.monoMs()); }
         return null;
       }
       default: return Reason.UNKNOWN_OPCODE;
@@ -1085,12 +1096,27 @@ export class FlightCore {
     return null;
   }
 
-  private get lowRate(): boolean {
-    return this.config.radio?.downlinkLowBps !== undefined && this.vehicle?.equipment?.[Equipment.DOWNLINK_RATE - 1] === Equipment.RATE_LOW;
+  /** The rate that the ground chose instead of the high one. */
+  private get chosenBps(): number | undefined {
+    const setting = this.vehicle?.equipment?.[Equipment.DOWNLINK_RATE - 1], r = this.config.radio;
+    return setting === Equipment.RATE_LOW ? r?.downlinkLowBps : setting === Equipment.RATE_RELAY ? r?.downlinkRelayBps : undefined;
   }
-  private get downlinkBps(): number { const r = this.config.radio!; return this.lowRate ? r.downlinkLowBps! : r.downlinkBps; }
+  private get downlinkBps(): number { return this.chosenBps ?? this.config.radio!.downlinkBps; }
   /** A craft with a radio sends at its bit rate, in real seconds; without one, or in ENGINEERING, everything goes at once. */
   private get paced(): boolean { return this.config.radio !== undefined && this.linkMode === 'MISSION'; }
+  /** At the relay rate a frame takes about a second, so telemetry has to share the transmitter with everything else. */
+  private get relayRate(): boolean {
+    return this.paced && this.chosenBps !== undefined && this.vehicle?.equipment?.[Equipment.DOWNLINK_RATE - 1] === Equipment.RATE_RELAY;
+  }
+  private setSlowRate(): void {
+    this.frames?.setSlowRate(this.relayRate && !this.closing ? this.downlinkBps : null);
+    // The link keeps the time itself while it is slow, and that gives no transmit credit afterwards.
+    if (this.frames?.slow) this.transmitterFreeAt = Math.max(this.transmitterFreeAt, this.clock.monoMs());
+  }
+  /** Whether pictures and files have to wait. The relay rate keeps one of their frames ready. */
+  private transmitterBusy(now: number): boolean {
+    return this.frames?.slow ? this.frames.hasFrame(Vc.IMAGES) : this.paced && this.transmitterFreeAt > now;
+  }
   private occupy(bits: number): void { if (this.paced) this.transmitterFreeAt += (bits * 1000) / this.downlinkBps; }
 
   /**
@@ -1113,7 +1139,7 @@ export class FlightCore {
       if (link?.runningOut) return false; // ends with the connection, without a final answer
       if (!ready) { this.transfers.shift(); this.reject(t.commandId, Reason.HARDWARE_FAILURE); continue; }
       while (t.next < t.wanted.length) {
-        if ((this.paced && this.transmitterFreeAt > now) || left-- === 0) return false;
+        if (this.transmitterBusy(now) || left-- === 0) return false;
         const k = t.wanted[t.next++], data = t.data.slice(k * MAX_CHUNK, (k + 1) * MAX_CHUNK), before = link?.framesSent ?? 0;
         this.send({
           kind: 'imageChunk', utcMs: this.clock.utcMs(), playback: false,
@@ -1126,7 +1152,7 @@ export class FlightCore {
         if (t.next === t.wanted.length) this.occupyWith(link, () => link.flush(Vc.IMAGES));
       }
       // The last chunk has to be out before the transfer counts as done.
-      if (this.paced && this.transmitterFreeAt > now) return false;
+      if (link?.slow ? link.waiting(Vc.IMAGES) : this.transmitterBusy(now)) return false;
       this.transfers.shift();
       this.complete(t.commandId, new Writer().u16(t.imageId).u16(t.chunkCount).done());
     }
@@ -1225,7 +1251,7 @@ export class FlightCore {
     if (!files || !link || !this.canSendFiles()) return;
     if (this.filesIdle) this.transmitterFreeAt = Math.max(this.transmitterFreeAt, now);
     this.filesIdle = false;
-    for (let left = FILE_PDUS_AT_ONCE; left > 0 && !(this.paced && this.transmitterFreeAt > now); left--) {
+    for (let left = FILE_PDUS_AT_ONCE; left > 0 && !this.transmitterBusy(now); left--) {
       const pdu = files.nextPdu(now);
       if (pdu) { this.sendPdu(link, pdu); continue; }
       this.occupyWith(link, () => link.flush(Vc.IMAGES));

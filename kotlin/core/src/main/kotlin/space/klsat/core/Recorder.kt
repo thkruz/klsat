@@ -22,18 +22,21 @@ class Recorder(private val max: Int) {
         while (q.size > max) forget(q.removeFirst())
     }
 
-    /** Send everything once and forget it, for a ground that does not confirm. */
-    fun dump(send: (Packet) -> Int) {
-        for (e in housekeeping + sensors) send(e.packet)
-        housekeeping.clear(); sensors.clear(); sent.clear()
+    /** Send everything once and forget it, for a ground that does not confirm. What there is no [room] for stays. */
+    fun dump(send: (Packet) -> Int, room: () -> Boolean = { true }) {
+        for (q in listOf(housekeeping, sensors)) while (q.isNotEmpty() && room()) { send(q.first().packet); forget(q.removeFirst()) }
     }
 
-    /** Keep up to [WINDOW] frames on the way, oldest first, and repeat one that stays unconfirmed for [RESEND_MS]. [send] returns the sequence count. */
-    fun sendWindow(nowMonoMs: Long, send: (Packet) -> Int) {
+    /**
+     * Keep up to [WINDOW] frames on the way, oldest first, and repeat one that stays unconfirmed for [resendMs]. [send]
+     * returns the sequence count. Stops when there is no [room].
+     */
+    fun sendWindow(nowMonoMs: Long, send: (Packet) -> Int, resendMs: Long = RESEND_MS, room: () -> Boolean = { true }) {
         var n = 0
         for (q in listOf(housekeeping, sensors)) for (e in q) {
             if (n++ == WINDOW) return
-            if (e.sentMono >= 0 && nowMonoMs - e.sentMono < RESEND_MS) continue
+            if (e.sentMono >= 0 && nowMonoMs - e.sentMono < resendMs) continue
+            if (!room()) return
             val count = send(e.packet); e.sentMono = nowMonoMs
             sent.put(key(e.packet.apid, count), e)
             e.counts += count

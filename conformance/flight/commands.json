@@ -484,7 +484,7 @@
     {"command":{"id":8,"op":11,"args":"0500"},"expect":{"replies":[[8,3,2,""]]}},
     {"command":{"id":9,"op":11,"args":"0103"},"expect":{"replies":[[9,3,2,""]]}},
     {"command":{"id":10,"op":11,"args":"0202"},"expect":{"replies":[[10,3,2,""]]}},
-    {"command":{"id":11,"op":11,"args":"0302"},"expect":{"replies":[[11,3,2,""]]}},
+    {"command":{"id":11,"op":11,"args":"0303"},"expect":{"replies":[[11,3,2,""]]}},
     {"command":{"id":12,"op":11,"args":"0402"},"expect":{"replies":[[12,3,2,""]]}},
     {"command":{"id":13,"op":9,"args":"0001"},"expect":{"replies":[[13,3,2,""]]}},
     {"command":{"id":14,"op":9,"args":"0c01"},"expect":{"replies":[[14,3,2,""]]}},
@@ -501,6 +501,24 @@
     {"restart":true},
     {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
     {"runMs":1100,"expect":{"craftStatus":{"pointing":{"target":1},"equipment":[0,0,0,0]}}}
+  ]},
+  {"name":"relay-rate","source":"PROTOCOL.md, APID 5: SET_EQUIPMENT, relay rate; a chunk of 4096 bytes takes 4.096 s at 8000 bit/s","craft":"klsat-2","steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"command":{"id":2,"op":3,"args":""}},
+    {"runMs":1100,"expect":{"replies":[[2,2,0,"0001"]]}},
+    {"command":{"id":3,"op":11,"args":"0302"},"expect":{"replies":[[3,1,0,""],[3,2,0,""]]}},
+    {"runMs":2000,"expect":{"craftStatus":{"equipment":[0,0,2,0]}}},
+    {"runMs":10000,"expect":{"count":{"attitude":10,"housekeeping":10,"craftStatus":10}}},
+    {"command":{"id":4,"op":5,"args":"0001"},"expect":{"replies":[[4,1,0,""]],"chunks":[{"imageId":1,"chunkIndex":0,"chunkCount":3,"totalLength":10000,"crc32":2696347972,"bytes":4096}]}},
+    {"runMs":4000,"expect":{"chunks":[]}},
+    {"runMs":100,"expect":{"chunks":[{"imageId":1,"chunkIndex":1,"chunkCount":3,"totalLength":10000,"crc32":2696347972,"bytes":4096}]}},
+    {"runMs":4000,"expect":{"chunks":[]}},
+    {"runMs":100,"expect":{"chunks":[{"imageId":1,"chunkIndex":2,"chunkCount":3,"totalLength":10000,"crc32":2696347972,"bytes":1808}]}},
+    {"runMs":1700,"expect":{"replies":[]}},
+    {"runMs":200,"expect":{"replies":[[4,2,0,"00010003"]]}},
+    {"command":{"id":5,"op":11,"args":"0300"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}},
+    {"runMs":10000,"expect":{"count":{"attitude":[50,51],"housekeeping":10}}}
   ]}
  ]
 }
