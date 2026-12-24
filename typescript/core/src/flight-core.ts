@@ -626,6 +626,7 @@ export class FlightCore {
     this.frames.endOfTick();
     if (this.frames.runningOut && !this.closing) {
       this.closing = true;
+      this.setSlowRate(); // the answers go at once
       this.log('space link: numbers run out and cannot be stored, the connection has to close');
     }
   }
@@ -1108,7 +1109,7 @@ export class FlightCore {
     return this.paced && this.chosenBps !== undefined && this.vehicle?.equipment?.[Equipment.DOWNLINK_RATE - 1] === Equipment.RATE_RELAY;
   }
   private setSlowRate(): void {
-    this.frames?.setSlowRate(this.relayRate ? this.downlinkBps : null);
+    this.frames?.setSlowRate(this.relayRate && !this.closing ? this.downlinkBps : null);
     // The link keeps the time itself while it is slow, and that gives no transmit credit afterwards.
     if (this.frames?.slow) this.transmitterFreeAt = Math.max(this.transmitterFreeAt, this.clock.monoMs());
   }

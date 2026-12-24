@@ -462,7 +462,7 @@ class FlightCore(
         while (now >= nextGps) { emitGps(now - nextGps); nextGps += GPS_PERIOD_MS }
         frames?.let {
             it.endOfTick()
-            if (it.runningOut && !closing) { closing = true; log("space link: numbers run out and cannot be stored, the connection has to close") }
+            if (it.runningOut && !closing) { closing = true; setSlowRate(); log("space link: numbers run out and cannot be stored, the connection has to close") }
         }
     }
 
@@ -976,7 +976,7 @@ class FlightCore(
     private fun relayRate() = paced() && rateSetting() == Equipment.RATE_RELAY && chosenBps() != null
     private fun setSlowRate() {
         val link = frames ?: return
-        link.setSlowRate(if (relayRate()) downlinkBps() else null)
+        link.setSlowRate(if (relayRate() && !closing) downlinkBps() else null) // before it closes, the answers have to go
         // The link keeps the time itself while it is slow, and that gives no transmit credit afterwards.
         if (link.slow) transmitterFreeAt = maxOf(transmitterFreeAt, clock.monoMs().toDouble())
     }

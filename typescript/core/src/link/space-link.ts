@@ -136,6 +136,8 @@ export class SpaceLink {
   private lineFreeAt = 0;
   /** Channels that a slow transmitter serves before their next frame is full. */
   private readonly due = new Set<number>();
+  /** Whether the recorder or pictures went last. */
+  private lastBulk: number = Vc.IMAGES;
 
   constructor(config: SpaceLinkConfig, kv: KeyValueStore, host: SpaceLinkHost) {
     if (!Number.isInteger(config.scid) || config.scid < 0 || config.scid > 1023) throw new RangeError(`spacecraft ID ${config.scid}`);
@@ -212,6 +214,7 @@ export class SpaceLink {
     if (frameMs === this.frameMs) return;
     this.frameMs = frameMs;
     if (frameMs === null) this.release();
+    else if (this.waiting(Vc.LIVE)) this.due.add(Vc.LIVE); // the answer to the command that chose the rate
   }
   /** Whether frames wait for their turn. Out of contact there is no transmission to wait for. */
   get slow(): boolean { return this.frameMs !== null && this.transmitting; }
@@ -234,19 +237,22 @@ export class SpaceLink {
       const vc = this.nextInTurn();
       if (vc === null) { this.idle(); continue; }
       this.emit(vc, () => [this.channel.take(vc)]);
+      if (vc !== Vc.LIVE) this.lastBulk = vc;
       if (!this.waiting(vc)) this.due.delete(vc);
     }
   }
 
   /**
-   * Full frames and those that are due go first, live telemetry before the recorder and pictures. Otherwise a live frame
-   * goes with what there is, so that telemetry is not older than it has to be.
+   * Full frames and those that are due go first: live telemetry, then the recorder and pictures by turns. Otherwise a
+   * live frame goes with what there is, so that telemetry is not older than it has to be. Null is an idle frame.
    */
   private nextInTurn(): number | null {
-    const usable = PACKET_VCS.filter((vc) => this.usable(vc));
+    const bulk = this.lastBulk === Vc.PLAYBACK ? [Vc.IMAGES, Vc.PLAYBACK] : [Vc.PLAYBACK, Vc.IMAGES];
+    const usable = [Vc.LIVE, ...bulk].filter((vc) => this.usable(vc)), newFsr = !same(this.security.fsr(), this.reportedFsr);
+    if (newFsr && !usable.includes(Vc.LIVE)) return null; // only an idle frame can carry the report then
     const ready = usable.find((vc) => this.hasFrame(vc) || (this.due.has(vc) && this.waiting(vc)));
     if (ready !== undefined) return ready;
-    if (usable.includes(Vc.LIVE) && (this.waiting(Vc.LIVE) || !same(this.security.fsr(), this.reportedFsr))) return Vc.LIVE;
+    if (usable.includes(Vc.LIVE) && (this.waiting(Vc.LIVE) || newFsr)) return Vc.LIVE;
     return usable.find((vc) => this.waiting(vc)) ?? null;
   }
 

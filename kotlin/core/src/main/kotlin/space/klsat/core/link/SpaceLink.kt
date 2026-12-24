@@ -141,6 +141,8 @@ class SpaceLink(
     private var lineFreeAt = 0.0
     /** Channels that a slow transmitter serves before their next frame is full. */
     private val due = HashSet<Int>()
+    /** Whether the recorder or pictures went last. */
+    private var lastBulk = IMAGES
 
     private val channel = TmChannel(config.scid, ::controlWord, object : TmSecurity {
         override fun headerLength(vc: Int) = TM_SECURITY_HEADER
@@ -187,7 +189,7 @@ class SpaceLink(
         val ms = bps?.let { FRAME_BITS * 1000.0 / it }
         if (ms == frameMs) return
         frameMs = ms
-        if (ms == null) release()
+        if (ms == null) release() else if (waiting(LIVE)) due.add(LIVE) // the answer to the command that chose the rate
     }
     /** Whether frames wait for their turn. Out of contact there is no transmission to wait for. */
     val slow: Boolean get() = frameMs != null && transmitting
@@ -211,18 +213,21 @@ class SpaceLink(
             val vc = nextInTurn()
             if (vc == null) { idle(); continue }
             emit(vc) { listOf(channel.take(vc)) }
+            if (vc != LIVE) lastBulk = vc
             if (!waiting(vc)) due.remove(vc)
         }
     }
 
     /**
-     * Full frames and those that are due go first, live telemetry before the recorder and pictures. Otherwise a live frame
-     * goes with what there is, so that telemetry is not older than it has to be.
+     * Full frames and those that are due go first: live telemetry, then the recorder and pictures by turns. Otherwise a
+     * live frame goes with what there is, so that telemetry is not older than it has to be. Null is an idle frame.
      */
     private fun nextInTurn(): Int? {
-        val usable = TmChannel.PACKET_VCS.filter { usable(it) }
+        val bulk = if (lastBulk == PLAYBACK) listOf(IMAGES, PLAYBACK) else listOf(PLAYBACK, IMAGES)
+        val usable = (listOf(LIVE) + bulk).filter { usable(it) }; val newFsr = fsr() != reportedFsr
+        if (newFsr && LIVE !in usable) return null // only an idle frame can carry the report then
         usable.firstOrNull { hasFrame(it) || (it in due && waiting(it)) }?.let { return it }
-        if (LIVE in usable && (waiting(LIVE) || fsr() != reportedFsr)) return LIVE
+        if (LIVE in usable && (waiting(LIVE) || newFsr)) return LIVE
         return usable.firstOrNull { waiting(it) }
     }
 

@@ -2,6 +2,7 @@ package space.klsat.core.link
 
 import space.klsat.core.*
 import space.klsat.core.files.TestReceiver
+import space.klsat.core.link.security.*
 import kotlin.math.abs
 import kotlin.test.*
 
@@ -29,15 +30,16 @@ class RelayRateTest {
         override fun status() = VehicleStatus(List(3) { 0f }, List(3) { 0f }, List(6) { 0f }, tempC = List(7) { 20f })
     }
 
-    private fun relay(schedule: String = scheduleJson(), link: String = "1", contact: Boolean = true): LinkRig {
+    private fun relay(schedule: String = scheduleJson(), link: String = "1", contact: Boolean = true, setting: Int = Equipment.RATE_RELAY, disk: KeyValueStore? = null): LinkRig {
         lateinit var rig: LinkRig
         rig = LinkRig(
+            disk ?: MemoryKeyValueStore(), link = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, KeyFile.parse(linkTestKeys()), allowReset = disk == null),
             config = FlightConfig(radio = radio), vehicle = Body(), environment = Orbit,
             sensors = object : SensorsProvider { override fun sample() = SensorsSample(1f, 2f, 3f, null, null, null, rig.clock.mono) },
             attitude = object : AttitudeProvider { override fun sample() = AttitudeSample(0f, 0f, 0f, 1f, rig.clock.mono) },
         )
         rig.core.onText(schedule); rig.connect(link); rig.step(200)
-        if (contact) { rig.rate(Equipment.RATE_RELAY); rig.step(3000) }
+        if (contact) { rig.rate(setting); rig.step(3000) }
         return rig
     }
     /** Sends without waiting for the answer. */
@@ -112,6 +114,39 @@ class RelayRateTest {
             }
             r.step(12_000); assertEquals(r.played().toSet().size, r.played().size, "nothing twice")
         }
+    }
+
+    @Test fun theRecorderAndAPictureShareTheLinkAlsoWhenNoConfirmationArrives() {
+        val r = relay(scheduleJson(contact = false, events = """{"tS":400,"kind":"AOS"}"""), "1,\"playbackAck\":true", contact = false)
+        r.step(399_000); r.rate(Equipment.RATE_RELAY); r.step(1500)
+        val from = r.ground.packets.size; val id = r.ask(Opcode.GET_IMAGE, 0, r.stored(3 * PacketCodec.MAX_CHUNK))
+        assertTrue(r.until { r.stages(id).size == 2 } < 60); assertTrue(r.played().size > 20)
+        assertTrue(r.ground.packets.drop(from).count { (it.packet as? Packet.Housekeeping)?.playback == false } > 30, "live telemetry goes on")
+    }
+
+    @Test fun itAnswersTheCommandThatChoosesIt() {
+        val r = relay(setting = Equipment.RATE_LOW); r.ask(Opcode.GET_IMAGE, 0, r.stored(200 * PacketCodec.MAX_CHUNK)); r.step(1000)
+        val id = r.rate(Equipment.RATE_RELAY); assertTrue(r.until { r.stages(id).size == 2 } < 2 * frameS + 0.1)
+    }
+
+    @Test fun aRefusedFrameIsReportedDuringAPictureWithoutAnAssociationForTelemetry() {
+        val r = relay(); val g = r.ground; r.ask(Opcode.GET_IMAGE, 0, r.stored(40 * PacketCodec.MAX_CHUNK)); r.step(3000)
+        r.send(g.security(pdu(0x2E, u16(17)))); r.step(3000)
+        r.send(CltuEncoder.encode(g.frame(r.packet(Opcode.PING), 77, number = 2))); assertTrue(r.until { g.fsrSpi == 77 } < 3 * frameS)
+        val from = g.frames.size; r.step(10_000); assertTrue(g.frames.drop(from).count { it.vc == 2 } > 5, "the picture goes on")
+    }
+
+    @Test fun itStillAnswersWhenItsNumbersRunOut() {
+        val kept = MemoryKeyValueStore(); var full = false
+        val disk = object : KeyValueStore by kept { override fun putString(key: String, value: String) { if (full) throw java.io.IOException("full"); kept.putString(key, value) } }
+        val r = relay(disk = disk); val asked = ArrayList<Long>(); full = true
+        r.core.setAttitudePeriodMs(50); r.core.onText(scheduleJson(mode = "ENGINEERING"))
+        fun live() = r.ground.frames.last { it.vc == 0 }.iv!!
+        r.until(1000) { live() > 4080 }
+        r.core.onText(scheduleJson()); r.step(3000); assertNull(r.core.connectionToClose)
+        var ticks = 0 // the craft notices in the tick after a frame, so there has to be a command in each
+        while (r.core.connectionToClose == null) { check(++ticks < 6000); if (live() > 4090) asked.add(r.ask(Opcode.PING)); r.step(50) }
+        assertTrue(asked.size > 10); assertEquals(asked.map { listOf(Stage.REJECTED) }, asked.map { r.stages(it) }) // the store is full
     }
 
     @Test fun nothingIsLostWhenTheGroundGoesBackToAFasterRate() {

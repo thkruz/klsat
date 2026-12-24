@@ -600,8 +600,10 @@ time and back to back, with these differences:
 - Attitude is sent once a second at most. All other telemetry keeps its rate.
 - A frame goes when it is full. When none is, live telemetry goes with an idle packet as fill, and without any packets an
   idle frame goes. Answers do not wait for their frame to be full.
-- Image chunks, file PDUs and recorded frames share what is left. A recorded frame is repeated after 8 s without a
+- Recorded frames go by turns with image chunks and file PDUs in what is left. A recorded frame is repeated after 8 s without a
   confirmation, not after 1 s.
+- When contact ends, what waits is lost: usually the live telemetry of the last two or three seconds, and up to two frames
+  of recorded data that nobody confirms.
 - A packet can arrive some frames after its time stamp. A ground needs longer timeouts at this rate.
 
 ### Uplink

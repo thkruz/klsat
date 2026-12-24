@@ -2,8 +2,10 @@ import { Apid, Equipment, MAX_CHUNK, Opcode } from '@klsat/core';
 import { describe, expect, it } from 'vitest';
 import { encodePacket } from '../../core/src/codec.ts';
 import { FRAME_BITS } from '../../core/src/link/space-link.ts';
+import { MemoryStore } from '../../core/src/store.ts';
+import { encodeCltu, pdu, u16 } from '../../core/test/ground.ts';
 import { FakeClock, scheduleJson } from '../../core/test/harness.ts';
-import { DONE, LinkRig } from '../../core/test/link-rig.ts';
+import { DONE, LinkRig, phoneLink, REFUSED } from '../../core/test/link-rig.ts';
 import { TestReceiver } from '../../core/test/receiver.ts';
 import { bundledProfile, Craft } from '../src/index.ts';
 
@@ -11,12 +13,12 @@ import { bundledProfile, Craft } from '../src/index.ts';
 const FRAME_S = FRAME_BITS / 8000, { GET_IMAGE, PING, SET_EQUIPMENT } = Opcode;
 const picture = (size: number): Uint8Array => Uint8Array.from({ length: size }, (_, i) => i * 31 + Math.trunc(i / 251));
 
-interface Options { setting?: number; schedule?: Parameters<typeof scheduleJson>[0]; paired?: object }
+interface Options { setting?: number; schedule?: Parameters<typeof scheduleJson>[0]; paired?: object; store?: MemoryStore }
 class Relay extends LinkRig {
-  static start({ setting = Equipment.RATE_RELAY, schedule = {}, paired = {} }: Options = {}): Relay {
+  static start({ setting = Equipment.RATE_RELAY, schedule = {}, paired = {}, store }: Options = {}): Relay {
     const clock = new FakeClock();
     const craft: Craft = new Craft(bundledProfile('klsat-2')!, clock, () => rig.core.missionUtcMs(), {});
-    const rig: Relay = new Relay({ clock, config: craft.config(), host: craft.providers });
+    const rig: Relay = new Relay({ clock, config: craft.config(), host: craft.providers, ...(store && { store, link: phoneLink() }) });
     // Parts of packets are gone when the transmitter stops.
     rig.texts.push = (t: string): number => { if (t.includes('"transmitting":false')) rig.ground.forgetParts(); return Array.prototype.push.call(rig.texts, t); };
     rig.core.onText(scheduleJson(schedule));
@@ -108,6 +110,43 @@ describe('the relay rate', () => {
     });
     r.step(12_000);
     expect(new Set(r.played()).size, 'nothing twice').toBe(r.played().length);
+  });
+
+  it('shares the link between the recorder and a picture, also when no confirmation arrives', () => {
+    const r = Relay.start({ schedule: { contact: false, events: [[400, 'AOS']] }, paired: { playbackAck: true } });
+    r.step(399_000); r.rate(Equipment.RATE_RELAY); r.step(1500);
+    const from = r.ground.packets.length, id = r.ask(GET_IMAGE, [0, r.images.save(picture(3 * MAX_CHUNK), 0)]);
+    expect(r.until(() => r.stages(id).length === 2)).toBeLessThan(60);
+    expect(r.played().length).toBeGreaterThan(20);
+    const live = r.ground.packets.slice(from).filter(({ packet: p }) => p.kind === 'housekeeping' && !p.playback);
+    expect(live.length, 'live telemetry goes on').toBeGreaterThan(30);
+  });
+
+  it('answers the command that chooses it', () => {
+    const r = Relay.start({ setting: Equipment.RATE_LOW }); r.ask(GET_IMAGE, [0, r.images.save(picture(200 * MAX_CHUNK), 0)]); r.step(1000);
+    r.rate(Equipment.RATE_RELAY); const id = r.lastId;
+    expect(r.until(() => r.stages(id).length === 2)).toBeLessThan(2 * FRAME_S + 0.1);
+  });
+
+  it('reports a refused frame during a picture without an association for telemetry', () => {
+    const r = Relay.start(), g = r.ground; r.ask(GET_IMAGE, [0, r.images.save(picture(40 * MAX_CHUNK), 0)]); r.step(3000);
+    r.send(g.security(pdu(0x2e, u16(17)))); r.step(3000);
+    r.send(encodeCltu(g.frame(r.packet(PING), 77, { number: 2 })));
+    expect(r.until(() => g.fsrSpi === 77)).toBeLessThan(3 * FRAME_S);
+    const from = g.frames.length; r.step(10_000);
+    expect(g.frames.slice(from).filter((f) => f.vc === 2).length, 'the picture goes on').toBeGreaterThan(5);
+  });
+
+  it('still answers when its numbers run out', () => {
+    let full = false;
+    const store = new (class extends MemoryStore { override putString(k: string, v: string): void { if (full) throw new Error('full'); super.putString(k, v); } })();
+    const r = Relay.start({ store }), asked: number[] = []; full = true;
+    const live = () => r.ground.frames.findLast((f) => f.vc === 0)!.iv!;
+    r.core.setAttitudePeriodMs(50); r.core.onText(scheduleJson({ linkMode: 'ENGINEERING' })); r.until(() => live() > 4080, 1000); // faster
+    r.core.onText(scheduleJson()); r.step(3000); expect(r.core.connectionToClose).toBeNull();
+    // The craft notices in the tick after a frame, so there has to be a command in each.
+    for (let i = 0; r.core.connectionToClose === null; i++) { if (i > 6000) throw new Error('still open'); if (live() > 4090) asked.push(r.ask(PING)); r.step(50); }
+    expect(asked.length).toBeGreaterThan(10); expect(asked.map((id) => r.stages(id))).toEqual(asked.map(() => REFUSED));
   });
 
   it('loses nothing when the ground goes back to a faster rate', () => {
