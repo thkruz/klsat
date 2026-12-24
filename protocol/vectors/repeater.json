@@ -1,0 +1,676 @@
+{
+ "about": "Repeaters, see REPEATER.md. Written by conformance/repeater_reference.py. Levels are dBW, null is \"no such noise\".",
+ "tolerance": {
+  "db": 0.02,
+  "km": 0.5,
+  "deg": 0.01
+ },
+ "cases": [
+  {
+   "name": "one-carrier",
+   "source": "worked by hand: C/N0 98.85 dB-Hz, 2.73 dB under saturation",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -127.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 2.7058,
+    "outputBackoffDb": 0.4148,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 35.5649,
+      "receiveCn0DbHz": 98.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 98.8544
+     }
+    ]
+   }
+  },
+  {
+   "name": "saturated",
+   "source": "definition of the saturation flux density: no back-off, the full EIRP",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": 40,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -125.0187,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": -0.0,
+    "outputBackoffDb": 0.0,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 36.0,
+      "receiveCn0DbHz": 143.5805,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 143.5805
+     }
+    ]
+   }
+  },
+  {
+   "name": "overdriven",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -119.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": -5.2771,
+    "outputBackoffDb": 1.5132,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 34.4836,
+      "receiveCn0DbHz": 106.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 106.8544
+     }
+    ]
+   }
+  },
+  {
+   "name": "two-carriers",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -127.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -133.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 1.7366,
+    "outputBackoffDb": 0.1725,
+    "carrierToIm3Db": 12.2212,
+    "carriers": [
+     {
+      "eirpDbw": 34.8381,
+      "receiveCn0DbHz": 98.8544,
+      "intermodulationCn0DbHz": 86.7948,
+      "upstreamCn0DbHz": 86.5326
+     },
+     {
+      "eirpDbw": 28.8381,
+      "receiveCn0DbHz": 92.8544,
+      "intermodulationCn0DbHz": 80.7948,
+      "upstreamCn0DbHz": 80.5326
+     }
+    ]
+   }
+  },
+  {
+   "name": "two-carriers-backed-off",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -142.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -142.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 14.4053,
+    "outputBackoffDb": 8.6941,
+    "carrierToIm3Db": 32.1176,
+    "carriers": [
+     {
+      "eirpDbw": 23.9851,
+      "receiveCn0DbHz": 83.8544,
+      "intermodulationCn0DbHz": 104.3599,
+      "upstreamCn0DbHz": 83.8159
+     },
+     {
+      "eirpDbw": 23.9851,
+      "receiveCn0DbHz": 83.8544,
+      "intermodulationCn0DbHz": 104.3599,
+      "upstreamCn0DbHz": 83.8159
+     }
+    ]
+   }
+  },
+  {
+   "name": "two-carriers-solid-state",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "sspa",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -130.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -130.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 2.6955,
+    "outputBackoffDb": 3.0485,
+    "carrierToIm3Db": 25.6751,
+    "carriers": [
+     {
+      "eirpDbw": 29.9209,
+      "receiveCn0DbHz": 95.8544,
+      "intermodulationCn0DbHz": 98.2076,
+      "upstreamCn0DbHz": 93.8632
+     },
+     {
+      "eirpDbw": 29.9209,
+      "receiveCn0DbHz": 95.8544,
+      "intermodulationCn0DbHz": 98.2076,
+      "upstreamCn0DbHz": 93.8632
+     }
+    ]
+   }
+  },
+  {
+   "name": "level-held",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "alc",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0,
+    "alcOboDb": 3,
+    "alcRangeDb": 20
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -137.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 12.5272,
+    "outputBackoffDb": 3.0,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 32.8011,
+      "receiveCn0DbHz": 88.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 88.8544
+     }
+    ]
+   }
+  },
+  {
+   "name": "level-lost",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": 10,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "alc",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0,
+    "alcOboDb": 3,
+    "alcRangeDb": 20
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -167.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 36.7523,
+    "outputBackoffDb": 10.9133,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 19.1129,
+      "receiveCn0DbHz": 70.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 70.8544
+     }
+    ]
+   }
+  },
+  {
+   "name": "level-held-solid-state",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "sspa",
+    "gainMode": "alc",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0,
+    "alcOboDb": 2,
+    "alcRangeDb": 15
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -132.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -132.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 4.6837,
+    "outputBackoffDb": 2.0,
+    "carrierToIm3Db": 21.4721,
+    "carriers": [
+     {
+      "eirpDbw": 30.9576,
+      "receiveCn0DbHz": 93.8544,
+      "intermodulationCn0DbHz": 93.9928,
+      "upstreamCn0DbHz": 90.9127
+     },
+     {
+      "eirpDbw": 30.9576,
+      "receiveCn0DbHz": 93.8544,
+      "intermodulationCn0DbHz": 93.9928,
+      "upstreamCn0DbHz": 90.9127
+     }
+    ]
+   }
+  },
+  {
+   "name": "two-carriers-solid-state-intercept",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "sspa",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -138.0448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -138.0448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 9.9081,
+    "outputBackoffDb": 9.9148,
+    "carrierToIm3Db": 42.8795,
+    "carriers": [
+     {
+      "eirpDbw": 22.9672,
+      "receiveCn0DbHz": 88.5544,
+      "intermodulationCn0DbHz": 115.3245,
+      "upstreamCn0DbHz": 88.5452
+     },
+     {
+      "eirpDbw": 22.9672,
+      "receiveCn0DbHz": 88.5544,
+      "intermodulationCn0DbHz": 115.3245,
+      "upstreamCn0DbHz": 88.5452
+     }
+    ]
+   }
+  },
+  {
+   "name": "level-held-two-carriers",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "alc",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0,
+    "alcOboDb": 3,
+    "alcRangeDb": 20
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -137.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -137.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 9.6152,
+    "outputBackoffDb": 3.0,
+    "carrierToIm3Db": 20.19,
+    "carriers": [
+     {
+      "eirpDbw": 29.8891,
+      "receiveCn0DbHz": 88.8544,
+      "intermodulationCn0DbHz": 92.6422,
+      "upstreamCn0DbHz": 87.3375
+     },
+     {
+      "eirpDbw": 29.8891,
+      "receiveCn0DbHz": 88.8544,
+      "intermodulationCn0DbHz": 92.6422,
+      "upstreamCn0DbHz": 87.3375
+     }
+    ]
+   }
+  },
+  {
+   "name": "weak-carrier-makes-no-products",
+   "source": "formulas in REPEATER.md; the second carrier has -12 dB C/N",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -127.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -168.5992,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 2.7054,
+    "outputBackoffDb": 0.4147,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 35.5646,
+      "receiveCn0DbHz": 98.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 98.8544
+     },
+     {
+      "eirpDbw": -5.2898,
+      "receiveCn0DbHz": 58.0,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 58.0
+     }
+    ]
+   }
+  },
+  {
+   "name": "noise-only",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [],
+   "expect": {
+    "inputBackoffDb": 26.0174,
+    "outputBackoffDb": 20.0185,
+    "carrierToIm3Db": null,
+    "carriers": []
+   }
+  },
+  {
+   "name": "relay-return",
+   "source": "formulas in REPEATER.md",
+   "op": "relay",
+   "eirpDbw": 5,
+   "gOverTDbK": 8.5,
+   "rangeKm": 40000,
+   "frequencyHz": 2245000000.0,
+   "extraLossDb": 1,
+   "groundHopCn0DbHz": 90,
+   "expect": {
+    "spaceHopCn0DbHz": 49.5859,
+    "cn0DbHz": 49.5855
+   }
+  },
+  {
+   "name": "relay-forward",
+   "source": "formulas in REPEATER.md",
+   "op": "relay",
+   "eirpDbw": 48.5,
+   "gOverTDbK": -21.9897,
+   "rangeKm": 40000,
+   "frequencyHz": 2067000000.0,
+   "extraLossDb": 1,
+   "groundHopCn0DbHz": 90,
+   "expect": {
+    "spaceHopCn0DbHz": 63.3137,
+    "cn0DbHz": 63.3044
+   }
+  },
+  {
+   "name": "relay-equal-hops",
+   "source": "by hand: two equal noises are 3.01 dB more than one",
+   "op": "relay",
+   "eirpDbw": 52.7383,
+   "gOverTDbK": 0,
+   "rangeKm": 40000,
+   "frequencyHz": 2200000000.0,
+   "extraLossDb": 0,
+   "groundHopCn0DbHz": 90,
+   "expect": {
+    "spaceHopCn0DbHz": 90.0,
+    "cn0DbHz": 86.9897
+   }
+  },
+  {
+   "name": "view-below",
+   "source": "by hand: 42164 - 6928 km, straight down",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    6928.0,
+    0,
+    0
+   ],
+   "expect": {
+    "rangeKm": 35236.0,
+    "offNadirDeg": 0.0,
+    "behindEarth": false,
+    "inView": true
+   }
+  },
+  {
+   "name": "view-far-side",
+   "source": "by hand: Earth is between the two",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    -6928.0,
+    0,
+    0
+   ],
+   "expect": {
+    "rangeKm": 49092.0,
+    "offNadirDeg": 0.0,
+    "behindEarth": true,
+    "inView": false
+   }
+  },
+  {
+   "name": "view-over-the-pole",
+   "source": "by hand: atan(6928 / 42164) = 9.33 degrees",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    0,
+    0,
+    6928.0
+   ],
+   "expect": {
+    "rangeKm": 42729.3819,
+    "offNadirDeg": 9.3309,
+    "behindEarth": false,
+    "inView": true
+   }
+  },
+  {
+   "name": "view-narrow-field",
+   "source": "as before, over a limit of 8.7 degrees",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 8.7,
+   "craftKm": [
+    0,
+    0,
+    6928.0
+   ],
+   "expect": {
+    "rangeKm": 42729.3819,
+    "offNadirDeg": 9.3309,
+    "behindEarth": false,
+    "inView": false
+   }
+  },
+  {
+   "name": "view-just-past-the-limb",
+   "source": "formulas in REPEATER.md",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    -1909.616,
+    6659.621,
+    0
+   ],
+   "expect": {
+    "rangeKm": 44573.9181,
+    "offNadirDeg": 8.5925,
+    "behindEarth": true,
+    "inView": false
+   }
+  },
+  {
+   "name": "view-behind-the-limb",
+   "source": "formulas in REPEATER.md",
+   "op": "view",
+   "lonDeg": 0,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    -2369.516,
+    6510.19,
+    0
+   ],
+   "expect": {
+    "rangeKm": 45006.8508,
+    "offNadirDeg": 8.3169,
+    "behindEarth": true,
+    "inView": false
+   }
+  },
+  {
+   "name": "view-high-craft",
+   "source": "over the limit although nothing is in the way",
+   "op": "view",
+   "lonDeg": 90,
+   "maxOffNadirDeg": 10.5,
+   "craftKm": [
+    20000,
+    0,
+    0
+   ],
+   "expect": {
+    "rangeKm": 46666.9358,
+    "offNadirDeg": 25.3768,
+    "behindEarth": false,
+    "inView": false
+   }
+  }
+ ]
+}
