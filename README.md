@@ -7,7 +7,9 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 | `kotlin/core` | Spacecraft state, command validation, duplicate handling, power, schedules, telemetry and the packet codec. Plain Kotlin, no Android. |
 | `kotlin/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
 | `kotlin/sim` | The flight core as a desktop program |
-| `typescript/core` | The same flight core in TypeScript, for a web page or Node: packets, commands, space link, file transfer and power save. The spacecraft model of `kotlin/craft` is not in it yet. |
+| `typescript/core` | The same flight core in TypeScript, for a web page or Node: packets, commands, space link, file transfer and power save. |
+| `typescript/craft` | The same spacecraft model as `kotlin/craft`, and saving and restoring a running craft |
+| `profiles` | The spacecraft profiles, which both ports read |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
 | `conformance` | [Test cases](conformance/README.md) that every port of KLSAT must pass |
 
@@ -41,6 +43,14 @@ npm run build
 
 This checks the types and runs the tests. The port has no program of its own yet. The host page or program gives it the clock, storage, hardware and connection, and calls `tick`. It keeps no global state, so several spacecraft can run side by side.
 
+`saveSession` in `typescript/craft` returns a running spacecraft as plain data for JSON. `restoreSession` puts it into a new core and craft of the same profile, which then go on exactly as the saved one would have. Mission time does not pass in between while there is a schedule. Without one, the orbit moves to the present. For a flight core without a craft, use its `save` and `restore`.
+
+These are not in the saved data:
+
+- Pictures, capture times, link keys and link numbers. They stay in the stores of the host.
+- The connection, and pictures on their way to the ground. The ground must request those again.
+- A capture in progress. It ends as failed.
+
 ## Choose a spacecraft
 
 Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit taken from the ground's schedule.
@@ -51,7 +61,7 @@ Without `--craft`, the simulator is KLSAT-1: a phone on a bench, with its orbit 
 ./gradlew -q :flight:sim:run --args="--host localhost --token dev --craft klsat-2"
 ```
 
-`--craft` also takes the path of a profile file. Start from [klsat-2.json](kotlin/craft/src/main/resources/space/klsat/craft/profiles/klsat-2.json). Each component in `sources` has one of these values:
+`--craft` also takes the path of a profile file. Start from [klsat-2.json](profiles/klsat-2.json). Each component in `sources` has one of these values:
 
 | Source | Meaning |
 |---|---|

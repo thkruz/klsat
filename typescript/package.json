@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
-  "workspaces": ["core"],
+  "workspaces": ["core", "craft"],
   "engines": { "node": ">=22.18" },
   "scripts": {
     "check": "tsc -p . && tsc -p tsconfig.test.json",

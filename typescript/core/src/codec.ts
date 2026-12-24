@@ -122,6 +122,8 @@ export class SequenceCounters {
     this.counts.set(apid, (c + 1) & 0x3fff);
     return c;
   }
+  save(): [apid: number, next: number][] { return [...this.counts]; }
+  restore(state: readonly (readonly [number, number])[]): void { this.counts.clear(); for (const [apid, next] of state) this.counts.set(apid, next); }
 }
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {

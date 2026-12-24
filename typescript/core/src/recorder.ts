@@ -1,4 +1,5 @@
-import { apidOf } from './codec.ts';
+import { hexOrNull, toHex } from './bytes.ts';
+import { apidOf, decodePacket, encodePacket } from './codec.ts';
 import type { Housekeeping, Sensors } from './codec.ts';
 
 type Recorded = Housekeeping | Sensors;
@@ -27,6 +28,18 @@ export class Recorder {
     const q = this.queues[packet.kind];
     q.push({ packet: { ...packet, playback: true }, sentAt: null, counts: [] });
     while (q.length > this.max) this.forget(q.shift()!);
+  }
+
+  /** The waiting frames as packets in hex, which keeps values that JSON has no number for. What is on its way counts as not sent. */
+  save(): string[] { return this.all().map((e) => toHex(encodePacket(e.packet, 0))); }
+  restore(frames: readonly string[]): void {
+    this.queues.housekeeping = []; this.queues.sensors = [];
+    this.sent.clear();
+    for (const f of frames) {
+      const bytes = hexOrNull(f), packet = bytes && decodePacket(bytes).packet;
+      if (packet?.kind !== 'housekeeping' && packet?.kind !== 'sensors') throw new Error('bad recorded frame');
+      this.add(packet);
+    }
   }
 
   private all(): Entry[] { return [...this.queues.housekeeping, ...this.queues.sensors]; }
