@@ -1,5 +1,6 @@
 package space.klsat.core
 
+import space.klsat.core.link.LinkRig
 import kotlin.test.*
 
 class FakePlatform : PowerPlatform {
@@ -156,5 +157,36 @@ class PowerSaveTest {
 
     @Test fun msToNextAosWithoutScheduleIsNull() {
         assertNull(Rig().core.msToNextAos(1_000_000L))
+    }
+
+    /** A craft with the space link, out of contact, that an authenticated frame has put in power save. */
+    private fun outOfContact(events: String): Triple<LinkRig, FakePlatform, PowerSaveController> {
+        val r = LinkRig()
+        r.connect(); r.step(200)
+        val p = FakePlatform()
+        val c = PowerSaveController(r.core, r.clock, p)
+        r.core.onText(scheduleJson(valid = 90_000, contact = false, events = events))
+        assertEquals(listOf(Stage.ACCEPTED, Stage.COMPLETED), r.command(Opcode.SET_MODE, 2, 0, 0))
+        return Triple(r, p, c)
+    }
+
+    private fun run(r: LinkRig, c: PowerSaveController, seconds: Long) = repeat((seconds * 10).toInt()) { r.step(100, 100); c.onTick() }
+
+    @Test fun staysAwakeUntilTheUplinkWindowEndsThenSleeps() {
+        val (r, p, c) = outOfContact("""{"tS":1000,"kind":"AOS"},{"tS":1100,"kind":"LOS"}""")
+        run(r, c, 55)
+        assertFalse(c.asleep); assertFalse(p.asleep)
+        run(r, c, 10)
+        assertTrue(c.asleep); assertTrue(p.asleep)
+    }
+
+    @Test fun aFrameShortlyBeforeAosLeavesTheContactRequestAtAos() {
+        val (r, _, c) = outOfContact("""{"tS":20,"kind":"AOS"},{"tS":65,"kind":"LOS"}""")
+        fun requests() = r.texts.count { "contact_request" in it }
+        run(r, c, 15)
+        assertEquals(listOf(Stage.ACCEPTED, Stage.COMPLETED), r.command(Opcode.PING))
+        assertEquals(0, requests())
+        run(r, c, 10)
+        assertEquals(1, r.core.contact); assertEquals(1, requests())
     }
 }

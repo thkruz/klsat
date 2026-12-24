@@ -6,6 +6,7 @@ import space.klsat.core.link.security.Crypto
 import space.klsat.core.link.security.FrameStatus
 import space.klsat.core.link.security.KeyFile
 import space.klsat.core.link.security.LinkSecurity
+import space.klsat.core.link.security.TcResult
 
 /** Makes a craft offer the framed link in its hello. */
 class SpaceLinkConfig(
@@ -58,6 +59,8 @@ class Uplinked(
     val safeOnly: Boolean = false,
     /** The packets came on VC 1, past COP-1. */
     val expedited: Boolean = false,
+    /** Link security accepted the frame, whatever it held. */
+    val authenticated: Boolean = false,
 )
 
 /**
@@ -261,8 +264,7 @@ class SpaceLink(
 
     // ---------------- uplink ----------------
 
-    /** [inContact] false: security procedures are not carried out, because their replies could not be sent. */
-    fun receive(cltu: ByteArray, inContact: Boolean): Uplinked {
+    fun receive(cltu: ByteArray): Uplinked {
         val decoded = Cltu.decode(cltu) ?: return ignored("no CLTU")
         val frame = try {
             TcFrame.decode(decoded.data, config.scid, setOf(COMMANDS, EXPEDITED)) { SecurityLengths(TC_SECURITY_HEADER, Crypto.MAC_BYTES) }
@@ -277,12 +279,16 @@ class SpaceLink(
             return ignored("TC frame refused by link security: ${checked.status}, SPI ${checked.spi}")
         }
         if (frame.vcid == COMMANDS) saveFarm()
+        return deliver(frame, map, checked).let { Uplinked(it.packets, it.securityReplies, it.safeOnly, it.expedited, authenticated = true) }
+    }
+
+    /** The data of a frame that link security accepted. */
+    private fun deliver(frame: TcFrame, map: Int, checked: TcResult): Uplinked {
         val unit = segments.accept(frame.vcid, map, frame.segmentFlags!!, checked.data!!) ?: return Uplinked()
         if (!checked.stored) log("the number of a TC frame could not be stored: only SAFE is carried out")
         if (map == COMMAND_MAP) return Uplinked(packets = split(unit), safeOnly = !checked.stored, expedited = frame.vcid == EXPEDITED)
         if (!checked.stored) { security.refused(checked); return Uplinked() }
         if (frame.vcid != COMMANDS || map != SECURITY_MAP) return ignored("nothing listens on VC ${frame.vcid} MAP $map")
-        if (!inContact) return ignored("security procedure out of contact")
         // Each PDU is the data of one space packet on this MAP (355.1 section 4.2.1.1).
         val replies = split(unit).flatMap { packet ->
             val pdu = securityPdu(packet)

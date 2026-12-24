@@ -20,7 +20,7 @@ describe('commands and frames', () => {
   test('the hello offers the link and the answer turns it on', () => {
     const r = new LinkRig();
     r.core.linkOpened(r); r.core.sendHello(); r.step(1500);
-    expect(r.hello().capabilities.link).toEqual({ version: 1, scid: 161 });
+    expect(r.hello().capabilities.link).toEqual({ version: 1, scid: 161, listensAlways: true });
     expect(r.plain.length > 0 && r.ground.frames.length === 0, 'plain packets until the ground has answered').toBe(true);
     const before = r.plain.length;
     r.core.onText('{"type":"paired","missionId":"m-1","link":1}'); r.step(2000);
@@ -297,7 +297,6 @@ describe('transmitter', () => {
     r.core.onText(scheduleJson({ events: [[10, 'LOS'], [40, 'AOS']] })); r.step(11_000);
     const before = g.frames.length; r.step(20_000);
     expect(g.frames.length).toBe(before);
-    expect(r.secured(pdu(0x31)), 'a procedure is not carried out when its reply cannot be sent').toBeNull();
     r.step(12_000);
     expect(g.frames.length).toBeGreaterThan(before);
     const recorded = g.packets.map(({ packet: p }) => (p.kind === 'housekeeping' || p.kind === 'sensors') && p.playback);

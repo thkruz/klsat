@@ -134,7 +134,7 @@ class CraftTest {
 
     @Test fun theHelloOffersTheLinkWithTheIdOfTheCraft() {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "protocol/hello-fixtures.json") }.first { it.exists() }
-        val shared = (Json.parse(file.readText()) as List<*>).map { it as Map<*, *> }.single { it["name"] == "hello-sim-link" }
+        val shared = (Json.parse(file.readText()) as List<*>).map { it as Map<*, *> }.single { it["name"] == "hello-sim-link-listens-always" }
         fun link(config: FlightConfig, key: String = "link"): Any? {
             val hello = Json.parse(FlightCore(config, FakeClock(utc0 = 0), Sink(), MemoryKeyValueStore(), MemoryImageStore(), null, null, null).helloJson()) as Map<*, *>
             return (hello["capabilities"] as Map<*, *>)[key]

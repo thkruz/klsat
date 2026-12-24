@@ -97,6 +97,7 @@ export class PowerSaveController {
       if (core.lastCommandMono !== null && now - core.lastCommandMono < cfg.commandGraceS * 1000) return;
       if (this.sleepReason === 'los') this.sleepReason = 'released';
     } else if (now < this.retryUntil) return;
+    if (core.uplinkHeld) return;
     const toAos = core.msToNextAos(now);
     if (toAos !== null && toAos < cfg.stayAwakeS * 1000) return;
     const delay = this.wakeDelayMs(toAos, now);
@@ -151,7 +152,7 @@ export class PowerSaveController {
     core.recordEngineeringSample(now);
     this.trackPass();
     const releasedContact = core.contact === Contact.AOS && core.passId === this.releasedPass;
-    const canSleep = core.sleepAllowed && (core.contact === Contact.LOS || releasedContact);
+    const canSleep = core.sleepAllowed && !core.uplinkHeld && (core.contact === Contact.LOS || releasedContact);
     const retryDue = this.retryAt !== null && now >= this.retryAt;
     const toAos = core.msToNextAos(now), delay = canSleep && !retryDue ? this.wakeDelayMs(toAos, now) : null;
     if (delay !== null && delay >= cfg.minSleepS * 1000 && !(toAos !== null && toAos < cfg.stayAwakeS * 1000)) {

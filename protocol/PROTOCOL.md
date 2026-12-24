@@ -81,7 +81,7 @@ high rate.
 
 Optional `link` object in `capabilities`, sent by a craft that can use the space link:
 
-    "link":{"version":1,"scid":162}
+    "link":{"version":1,"scid":162,"listensAlways":true}
 
 A ground that wants it adds `"link":1` to `paired`. See Space link.
 
@@ -272,7 +272,8 @@ object with `attitudeReference` `inertial`: then it is body to the inertial fram
 
 A commandId already seen (kept across restarts, last 256) is answered with its stored final
 verification and has no second effect. In MISSION link mode, operator commands (1 to 5, 10 and 11) are
-rejected without contact; the ground refuses to send them and the flight refuses to act on them.
+rejected without contact; the ground refuses to send them and the flight refuses to act on them. A command in an
+authenticated frame of the space link is the exception: see Authenticated frames out of contact.
 Instructor commands (6, 7, 8, 9) ignore contact.
 
 ### Pointing
@@ -351,7 +352,8 @@ leaves the reason of the mode at low battery while BATT_SOC is below the upper l
 
 POWER_SAVE is a duty-cycled mode for a MISSION link with a loaded schedule. In contact (AOS to LOS) the craft
 behaves as in NOMINAL, except that CAPTURE is rejected (WRONG_MODE, as in SAFE) and the power model uses the SAFE load.
-Out of contact it closes the radio link and sleeps. Every `engineeringIntervalS` (default 600) it wakes
+Out of contact it closes the radio link and sleeps, though not while an authenticated frame holds the transmitter on
+(see Authenticated frames out of contact). Every `engineeringIntervalS` (default 600) it wakes
 briefly, with no link, and appends one housekeeping frame (mode 2, contact 0) to the on-board recorder. About 20 s
 before the next AOS it wakes, reconnects (a new `hello`), and after AOS sends the recorded frames with the playback
 flag, oldest first, as for any loss of signal. If the next AOS is under 60 s away at LOS the craft stays awake. In
@@ -553,7 +555,7 @@ WebSocket. Tests compare both sides with the shared cases in `vectors/`; nothing
 ### Agreement
 
 The craft offers it with `capabilities.link`: `version` is 1 and `scid` the spacecraft ID (KLSAT-1 0x0A1, KLSAT-2 0x0A2,
-any other craft 0x0A0). The ground accepts with `"link":1` in `paired`. From then until the connection closes every binary
+any other craft 0x0A0), and `listensAlways` is described under Authenticated frames out of contact. The ground accepts with `"link":1` in `paired`. From then until the connection closes every binary
 message is one CADU (flight to ground) or one CLTU (ground to flight). Each new connection needs its own `paired`. Without
 the offer or the answer, or with another version, everything is as without this section. Protocol version stays 2.
 
@@ -604,6 +606,27 @@ the newer one first; if VC 0 has no working security association, the idle frame
 | 1 | 0 | Command packets without COP-1, Type-BD only: SAFE gets through while VC 0 is locked out |
 
 FARM-1 looks at a frame before security does. A frame that fails security has used up its frame number.
+
+### Authenticated frames out of contact
+
+A craft that announces `"listensAlways":true` in `capabilities.link` listens to every signal it can authenticate, not
+only during its contact list. The contact list stays the plan of its transmitter.
+
+- A TC frame is authenticated once link security accepts it. Control commands, frames that FARM-1 or link security
+  refuses and anything that does not decode are not, and leave the transmitter as it is.
+- An authenticated frame that arrives in MISSION link mode without contact turns the transmitter on, before what the frame
+  holds is carried out, until 60 s later on the craft's monotonic clock. Each further one starts the 60 s again. The
+  duration is an assumed value, which a craft may be configured to change. At its end the transmitter goes off as at LOS.
+  While it is on, the craft sends as in contact, recorder playback included, and does not sleep.
+- A command in such a frame is not rejected with reason 4, and a security procedure is carried out. After the schedule has
+  expired the rule of reason 8 stays, and the answer is sent.
+- The `contact` flag, passes, the contact handshake and scheduled events follow the contact list as before.
+- A repeated Type-AD frame that FARM-1 discards does not turn the transmitter on, so a ground that missed the answers
+  sends a new command. If a new command also gets no answer, the ground sends a Type-BD command on VC 1; it turns the
+  transmitter on and the CLCW then shows the state of FARM-1.
+
+An older ground may go on refusing to send out of contact. An older craft does not announce `listensAlways` and rejects
+with reason 4. Plain packets, from a craft without the space link or on a connection not using it, are unchanged.
 
 ### Security associations
 
@@ -735,7 +758,8 @@ ECLIPSE_EXIT, PENUMBRA_ENTER, PENUMBRA_EXIT, CAPTURE. Penumbra counts as sunlit 
 When mission time passes `validForS`, contact and sun become unknown, operator commands are
 rejected with reason 8 and charging hardware is left alone. PING is the exception: the flight still accepts it then.
 
-Behavior without contact in MISSION link mode: the flight side stops sending live packets,
+Behavior without contact in MISSION link mode (unless an authenticated frame holds the transmitter on, see
+Authenticated frames out of contact): the flight side stops sending live packets,
 records housekeeping and sensors at 1 Hz in two bounded recorders (600 frames each, oldest dropped), still runs
 scheduled CAPTURE events, and on AOS sends the recorded frames with the playback flag and
 resumes live frames. In ENGINEERING link mode packets flow regardless of contact.
@@ -748,7 +772,7 @@ is sunlit or penumbra, otherwise 0. Simulated rate never changes real battery re
 
 Recorded after the simulator and the ground station ran together (the end-to-end mission test in the ground console).
 
-- PING follows the operator rule: in MISSION link mode without contact it is rejected (reason 4) by the flight and refused by the ground.
+- PING follows the operator rule: in MISSION link mode without contact it is rejected (reason 4) by the flight and refused by the ground. Not so in an authenticated frame (see Authenticated frames out of contact).
 - With no schedule loaded the flight reports ENGINEERING link mode, contact yes and sun sunlit (the sun sensor reads 128000 lx), with the default power model at real time.
 - A scheduled CAPTURE needs NOMINAL; in SAFE it is skipped and `captureState` reports failed.
 - CAPTURE is asynchronous: `accepted` is sent at once, housekeeping and attitude continue with `captureState` 1 while the picture is taken, then `completed` (with the image id) or `rejected` reason 9 (hardware failure, also after a 10 s timeout) follows. A CAPTURE during a running capture is rejected with reason 6 (busy); a repeated commandId while it runs gets `accepted` with reason 5.

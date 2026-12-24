@@ -4,7 +4,8 @@ import { Mode } from '../src/flight-core.ts';
 import { PowerSaveController } from '../src/power-save.ts';
 import type { PowerPlatform, PowerSaveConfig } from '../src/power-save.ts';
 import { shared } from './ground.ts';
-import { Rig, START_MONO } from './harness.ts';
+import { DONE, LinkRig } from './link-rig.ts';
+import { Rig, scheduleJson, START_MONO } from './harness.ts';
 import type { ScheduleOptions } from './harness.ts';
 
 const { SET_MODE } = Opcode;
@@ -191,5 +192,34 @@ describe('contact control', () => {
     expect(r.texts.map((t) => JSON.parse(t))).toEqual(['contact-request', 'sleep-notice', 'sleep-notice-no-next-contact'].map((n) => JSON.parse(text(n))));
     r.core.onText(text('contact-instruction-hold')); expect(r.core.takeInstruction()).toEqual({ hold: true, holdS: 300, atMono: r.clock.mono });
     r.core.onText(text('contact-instruction-release')); expect(r.core.takeInstruction()?.hold).toBe(false); expect(r.core.takeInstruction()).toBeNull();
+  });
+});
+
+describe('the uplink window', () => {
+  /** A craft with the space link, out of contact, that an authenticated frame has put in power save. */
+  function outOfContact(events: Events) {
+    const r = new LinkRig().connect().step(200), log: string[] = [];
+    const platform: PowerPlatform = {
+      radioControllable: true, enterSleep: () => { log.push('enterSleep'); }, armWake: () => {}, resume: () => {}, record: () => {},
+    };
+    const control = new PowerSaveController(r.core, r.clock, platform);
+    r.core.onText(scheduleJson({ validForS: 90_000, contact: false, events }));
+    expect(r.command(SET_MODE, [2, 0, 0])).toEqual(DONE);
+    const run = (seconds: number): void => { for (let i = 0; i < seconds * 10; i++) { r.step(100, 100); control.onTick(); } };
+    return { r, log, control, run };
+  }
+
+  test('the craft stays awake until the window ends, then sleeps', () => {
+    const { log, control, run } = outOfContact([[1000, 'AOS'], [1100, 'LOS']]);
+    run(55); expect([control.asleep, log]).toEqual([false, []]);
+    run(10); expect([control.asleep, log]).toEqual([true, ['enterSleep']]);
+  });
+
+  test('a frame shortly before AOS leaves the contact request at AOS', () => {
+    const { r, run } = outOfContact([[20, 'AOS'], [65, 'LOS']]);
+    const requests = (): number => r.texts.filter((t) => t.includes('contact_request')).length;
+    run(15); expect(r.command(1)).toEqual(DONE);
+    expect(requests()).toBe(0);
+    run(10); expect([r.core.contact, requests()]).toEqual([1, 1]);
   });
 });
