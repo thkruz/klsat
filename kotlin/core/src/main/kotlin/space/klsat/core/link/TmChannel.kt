@@ -58,11 +58,30 @@ class TmChannel(
 
     /** Queues one whole space packet and returns the frames that are now full. */
     fun send(vc: Int, packet: ByteArray): List<ByteArray> {
+        queue(vc, packet)
+        return full(vc, channel(vc))
+    }
+
+    /** Queues one whole space packet for [take]. */
+    fun queue(vc: Int, packet: ByteArray) {
         val c = channel(vc)
         require(packet.size >= MIN_PACKET) { "not a space packet" }
         c.add(packet)
         c.real = c.pending.size
-        return full(vc, c)
+    }
+
+    /** Octets that wait, without the idle packet at their end. */
+    fun waiting(vc: Int): Int = channel(vc).real
+
+    /** Whether what waits is enough for a frame without fill. */
+    fun hasFrame(vc: Int): Boolean = waiting(vc) >= capacity(vc)
+
+    /** The next frame, with an idle packet where the queue does not fill it. The rest of the queue stays. */
+    fun take(vc: Int): ByteArray {
+        val c = channel(vc)
+        val capacity = capacity(vc)
+        if (c.pending.size < capacity) c.add(idlePacket(maxOf(capacity - c.pending.size, MIN_PACKET)))
+        return next(vc, c, capacity)
     }
 
     /**

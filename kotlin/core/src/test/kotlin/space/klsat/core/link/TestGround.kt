@@ -148,8 +148,8 @@ fun linkTestKeys(offset: Int = 0) = """{"format":"klgs-link-keys","version":1,"p
 /** A core with the link, its sink and a ground. */
 class LinkRig(
     val kv: KeyValueStore = MemoryKeyValueStore(), link: SpaceLinkConfig? = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, KeyFile.parse(linkTestKeys()), allowReset = true),
-    val camera: FakeCamera = FakeCamera(), config: FlightConfig = FlightConfig(), store: ImageStore = MemoryImageStore(), var ground: TestGround = TestGround(key = ::testKey),
-    vehicle: VehicleModel? = null,
+    val camera: FakeCamera = FakeCamera(), config: FlightConfig = FlightConfig(), val store: ImageStore = MemoryImageStore(), var ground: TestGround = TestGround(key = ::testKey),
+    vehicle: VehicleModel? = null, environment: EnvironmentProvider? = null, sensors: SensorsProvider? = null, attitude: AttitudeProvider? = null,
 ) {
     val clock = FakeClock()
     val texts = ArrayList<String>()
@@ -160,14 +160,15 @@ class LinkRig(
     /** Binary messages that do not arrive. */
     var lost: (ByteArray) -> Boolean = { false }
     private val sink = object : FlightSink {
-        override fun sendText(json: String) { texts.add(json) }
+        // Parts of packets are gone when the transmitter stops.
+        override fun sendText(json: String) { texts.add(json); if ("\"transmitting\":false" in json) ground.forgetParts() }
         override fun sendBinary(packet: ByteArray) {
             if (lost(packet)) return
             raw.add(packet)
             if (packet.size == 1279 && packet[0] == 0x1A.toByte()) ground.receive(packet) else plain.add(PacketCodec.decode(packet))
         }
     }
-    val core = FlightCore(config.copy(link = link), clock, sink, kv, store, camera, null, null, log = { log.add(it) }, vehicle = vehicle)
+    val core = FlightCore(config.copy(link = link), clock, sink, kv, store, camera, null, attitude, { log.add(it) }, sensors, environment = environment, vehicle = vehicle)
     private var token = Any()
 
     fun connect(link: String? = "1") {

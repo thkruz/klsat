@@ -135,6 +135,12 @@ class SpaceLink(
     /** Until [framesSent] gets here, the stored counts are ahead of the used ones. */
     private var countsReach = 0L
     private var countsFailedAt: Long? = null
+    /** Time that one frame takes at a slow rate, or null when frames leave as soon as they are full. */
+    private var frameMs: Double? = null
+    /** When a slow transmitter has sent its frame. */
+    private var lineFreeAt = 0.0
+    /** Channels that a slow transmitter serves before their next frame is full. */
+    private val due = HashSet<Int>()
 
     private val channel = TmChannel(config.scid, ::controlWord, object : TmSecurity {
         override fun headerLength(vc: Int) = TM_SECURITY_HEADER
@@ -152,27 +158,86 @@ class SpaceLink(
 
     // ---------------- downlink ----------------
 
-    /** Queues a packet; frames that are full go out. Without a working security association nothing may be sent. */
-    fun send(vc: Int, packet: ByteArray) {
+    /**
+     * Queues a packet; frames that are full go out, at a slow rate by turns. [urgent] matters at a slow rate only: the
+     * packet does not wait for its frame to be full. Without a working security association nothing may be sent.
+     */
+    fun send(vc: Int, packet: ByteArray, urgent: Boolean = false) {
         val atMost = packet.size / 1000 + 2
-        if (usable(vc, atMost)) { silent.remove(vc); emit(vc, atMost) { channel.send(vc, packet) } }
-        else if (silent.add(vc)) log("virtual channel $vc has no working security association, or its numbers cannot be stored: its packets are dropped")
+        if (usable(vc, atMost)) {
+            silent.remove(vc)
+            if (slow) { channel.queue(vc, packet); if (urgent) due.add(vc) } else emit(vc, atMost) { channel.send(vc, packet) }
+        } else if (silent.add(vc)) log("virtual channel $vc has no working security association, or its numbers cannot be stored: its packets are dropped")
     }
 
     /** Whether packets on [vc] can leave now. */
     fun ready(vc: Int) = usable(vc)
 
-    fun flush(vc: Int) { if (usable(vc)) emit(vc) { channel.flush(vc) } }
+    /** Sends the frame that is not full yet. At a slow rate it goes when it is its turn. */
+    fun flush(vc: Int) {
+        if (!usable(vc)) return
+        if (!slow) emit(vc) { channel.flush(vc) } else if (waiting(vc)) due.add(vc)
+    }
+
+    /**
+     * [bps] for a transmitter so slow that a frame takes longer than a tick: frames then leave one at a time and back to
+     * back, each when the one before it is through. With null they leave as soon as they are full.
+     */
+    fun setSlowRate(bps: Double?) {
+        val ms = bps?.let { FRAME_BITS * 1000.0 / it }
+        if (ms == frameMs) return
+        frameMs = ms
+        if (ms == null) release()
+    }
+    /** Whether frames wait for their turn. Out of contact there is no transmission to wait for. */
+    val slow: Boolean get() = frameMs != null && transmitting
+    fun waiting(vc: Int) = channel.waiting(vc) > 0
+    fun hasFrame(vc: Int) = channel.hasFrame(vc)
+
+    /** What waited for a slow transmitter. */
+    private fun release() {
+        due.clear()
+        for (vc in TmChannel.PACKET_VCS) {
+            val atMost = channel.waiting(vc) / 1000 + 2
+            if (waiting(vc) && usable(vc, atMost)) emit(vc, atMost) { channel.flush(vc) }
+        }
+    }
+
+    private fun sendInTurn(frameMs: Double) {
+        val now = nowMs()
+        if (lineFreeAt < now - frameMs) lineFreeAt = now.toDouble() // a gap gives no transmit credit
+        while (lineFreeAt <= now) {
+            lineFreeAt += frameMs
+            val vc = nextInTurn()
+            if (vc == null) { idle(); continue }
+            emit(vc) { listOf(channel.take(vc)) }
+            if (!waiting(vc)) due.remove(vc)
+        }
+    }
+
+    /**
+     * Full frames and those that are due go first, live telemetry before the recorder and pictures. Otherwise a live frame
+     * goes with what there is, so that telemetry is not older than it has to be.
+     */
+    private fun nextInTurn(): Int? {
+        val usable = TmChannel.PACKET_VCS.filter { usable(it) }
+        usable.firstOrNull { hasFrame(it) || (it in due && waiting(it)) }?.let { return it }
+        if (LIVE in usable && (waiting(LIVE) || fsr() != reportedFsr)) return LIVE
+        return usable.firstOrNull { waiting(it) }
+    }
 
     /** Call when it is known whether the transmitter is on, before the packets of a tick. */
     fun transmitter(on: Boolean) {
         if (transmitting == on) return
         transmitting = on
+        due.clear()
+        lineFreeAt = nowMs().toDouble()
         if (on) reportAgain() else channel.drop()
     }
 
     /** Images are flushed by whoever sends them. */
     fun endOfTick() {
+        if (slow) return sendInTurn(frameMs!!)
         for (vc in listOf(LIVE, PLAYBACK)) flush(vc)
         if (transmitting) {
             if (clcw() != reportedClcw) idle()
@@ -186,7 +251,7 @@ class SpaceLink(
 
     /** The connection is gone and parts of packets with it. All states and numbers stay. */
     fun close() {
-        channel.drop(); segments.clear(); runningOut = false
+        channel.drop(); due.clear(); segments.clear(); runningOut = false
         if (countsReach > framesSent) saveCounts(0)
         saveFarm()
         security.close()

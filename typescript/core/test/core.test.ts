@@ -91,7 +91,7 @@ describe('hello', () => {
       target: wanted.target, build: wanted.build, capabilities: { battery }, device: f.device ?? undefined, link: link && { scid: link.scid },
       craft: wanted.craft && { id: wanted.craft.id, name: wanted.craft.name },
       radio: radio && {
-        downlinkHz: radio.downlink.frequencyHz, transmitW: radio.downlink.powerW, downlinkBps: radio.downlink.bitRateBps, downlinkLowBps: radio.downlink.lowBitRateBps,
+        downlinkHz: radio.downlink.frequencyHz, transmitW: radio.downlink.powerW, downlinkBps: radio.downlink.bitRateBps, downlinkLowBps: radio.downlink.lowBitRateBps, downlinkRelayBps: radio.downlink.relayBitRateBps,
         downlinkRequiredEbN0Db: radio.downlink.requiredEbN0Db, uplinkHz: radio.uplink.frequencyHz, receiveNoiseK: radio.uplink.systemTemperatureK,
         uplinkBps: radio.uplink.bitRateBps, uplinkRequiredEbN0Db: radio.uplink.requiredEbN0Db, lineLossDb: radio.lineLossDb, antennas: radio.antennas,
       },

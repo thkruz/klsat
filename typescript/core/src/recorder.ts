@@ -44,17 +44,23 @@ export class Recorder {
 
   private all(): Entry[] { return [...this.queues.housekeeping, ...this.queues.sensors]; }
 
-  /** Send everything once and forget it, for a ground that does not confirm. */
-  dump(send: Send): void {
-    for (const e of this.all()) send(e.packet);
-    this.queues.housekeeping = []; this.queues.sensors = [];
-    this.sent.clear();
+  /** Send everything once and forget it, for a ground that does not confirm. What there is no [room] for stays. */
+  dump(send: Send, room: () => boolean = () => true): void {
+    for (const q of [this.queues.housekeeping, this.queues.sensors]) {
+      let sent = 0;
+      while (sent < q.length && room()) send(q[sent++].packet);
+      for (const e of q.splice(0, sent)) this.forget(e);
+    }
   }
 
-  /** Keep up to 64 frames on the way, oldest first, and repeat one that stays unconfirmed for a second. [send] returns the sequence count. */
-  sendWindow(nowMs: number, send: Send): void {
+  /**
+   * Keep up to 64 frames on the way, oldest first, and repeat one that stays unconfirmed for [resendMs]. [send] returns the
+   * sequence count. Stops when there is no [room].
+   */
+  sendWindow(nowMs: number, send: Send, resendMs: number = RESEND_MS, room: () => boolean = () => true): void {
     for (const e of this.all().slice(0, WINDOW)) {
-      if (e.sentAt !== null && nowMs - e.sentAt < RESEND_MS) continue;
+      if (e.sentAt !== null && nowMs - e.sentAt < resendMs) continue;
+      if (!room()) return;
       const count = send(e.packet);
       e.sentAt = nowMs;
       e.counts.push(count);

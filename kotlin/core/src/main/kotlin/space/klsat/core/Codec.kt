@@ -45,10 +45,10 @@ object Equipment {
     const val NOT_FITTED = 255
     const val HEATER_AUTO = 0; const val HEATER_ON = 1; const val HEATER_OFF = 2
     const val GYRO_MAIN = 0; const val GYRO_SPARE = 1
-    const val RATE_HIGH = 0; const val RATE_LOW = 1
+    const val RATE_HIGH = 0; const val RATE_LOW = 1; const val RATE_RELAY = 2
     const val COVER_OPEN = 0; const val COVER_CLOSED = 1
     /** How many settings each item has, in item order. */
-    val SETTINGS = listOf(3, 2, 2, 2)
+    val SETTINGS = listOf(3, 2, 3, 2)
 }
 
 object Stage { const val ACCEPTED = 1; const val COMPLETED = 2; const val REJECTED = 3 }

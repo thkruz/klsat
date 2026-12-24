@@ -80,10 +80,12 @@ export interface RadioSpec {
   lineLossDb: number; antennas: AntennaSpec[];
   /** The slower downlink rate that Equipment.DOWNLINK_RATE can choose; left out for a radio with one rate. */
   downlinkLowBps?: number;
+  /** A still slower rate for the way over a relay satellite, for a radio that also has [downlinkLowBps]. */
+  downlinkRelayBps?: number;
 }
 /** The `radio` object of the hello. */
 export const radioJson = (r: RadioSpec): object => ({
-  downlink: { frequencyHz: r.downlinkHz, powerW: r.transmitW, bitRateBps: r.downlinkBps, requiredEbN0Db: r.downlinkRequiredEbN0Db, lowBitRateBps: r.downlinkLowBps },
+  downlink: { frequencyHz: r.downlinkHz, powerW: r.transmitW, bitRateBps: r.downlinkBps, requiredEbN0Db: r.downlinkRequiredEbN0Db, lowBitRateBps: r.downlinkLowBps, relayBitRateBps: r.downlinkRelayBps },
   uplink: { frequencyHz: r.uplinkHz, systemTemperatureK: r.receiveNoiseK, bitRateBps: r.uplinkBps, requiredEbN0Db: r.uplinkRequiredEbN0Db },
   lineLossDb: r.lineLossDb,
   antennas: r.antennas.map(({ boresight, peakGainDbi, beamwidthDeg, floorGainDbi }) => ({ boresight, peakGainDbi, beamwidthDeg, floorGainDbi })),

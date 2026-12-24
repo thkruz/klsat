@@ -61,7 +61,8 @@ whether it arrives; without it every frame arrives, as over a cable.
 `powerW` is at the transmitter output, `systemTemperatureK` at the receiver input, and `lineLossDb` lies between either one
 and the antennas. `boresight` is a unit vector in body axes and `beamwidthDeg` the full width at half power. A direction
 gets the gain of the best antenna for it, never less than `floorGainDbi`. `downlink` may also hold `lowBitRateBps`, a
-second rate that SET_EQUIPMENT can choose. `bitRateBps` is always the high one.
+second rate that SET_EQUIPMENT can choose, and beside it `relayBitRateBps`, a third and lowest rate for the way over a relay
+satellite. `bitRateBps` is always the high one.
 
 Such a craft also sends its true state, after every `hello` and `schedule_ack`, when its transmitter goes on or off, and
 otherwise every 500 ms while it is awake:
@@ -75,7 +76,7 @@ it is sent in and out of contact, does not pass the modeled link, and must never
 link mode the ground treats the link as a cable. The craft's contact flag still follows its schedule. Protocol version
 stays 2: an older ground logs `sim_state` as an unknown message.
 
-While the craft sends at its low rate, `sim_state` also holds `"downlinkBitRateBps":125000`; without the field the rate is
+While the craft sends at its low or relay rate, `sim_state` also holds that rate, such as `"downlinkBitRateBps":125000`; without the field the rate is
 the one in the hello. It is sent at once when the rate changes. An older ground ignores it and works out the link for the
 high rate.
 
@@ -299,7 +300,7 @@ with reason 2. Added without a version change.
 |---|---|---|---|---|
 | 1 | HEATER | AUTO: the thermostat of the battery heater decides | ON | OFF |
 | 2 | GYRO | MAIN | SPARE | |
-| 3 | DOWNLINK_RATE | HIGH: `bitRateBps` of the hello | LOW: `lowBitRateBps` | |
+| 3 | DOWNLINK_RATE | HIGH: `bitRateBps` of the hello | LOW: `lowBitRateBps` | RELAY: `relayBitRateBps`; rejected with reason 2 by a craft without it |
 | 4 | CAMERA_COVER | OPEN | CLOSED: pictures come out black | |
 
 The command completes when the setting is made. APID 11 reports the settings, and other telemetry shows whether the
@@ -592,6 +593,16 @@ Packets run over from one frame to the next. At the end of each tick, and of an 
 fills the last frame. While the transmitter is on a frame leaves at least once a second. When it stops, packets that have not
 left are lost. The OCF holds the CLCW of uplink VC 0. On VC 0 it changes between the CLCW and the frame security report,
 the newer one first; if VC 0 has no working security association, the idle frames do this instead.
+
+At the relay rate a frame takes longer than a tick: 1.115 s at 8000 bit/s. In MISSION link mode frames then leave one at a
+time and back to back, with these differences:
+
+- Attitude is sent once a second at most. All other telemetry keeps its rate.
+- A frame goes when it is full. When none is, live telemetry goes with an idle packet as fill, and without any packets an
+  idle frame goes. Answers do not wait for their frame to be full.
+- Image chunks, file PDUs and recorded frames share what is left. A recorded frame is repeated after 8 s without a
+  confirmation, not after 1 s.
+- A packet can arrive some frames after its time stamp. A ground needs longer timeouts at this rate.
 
 ### Uplink
 

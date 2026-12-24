@@ -21,9 +21,9 @@ export const Equipment = {
   HEATER: 1, GYRO: 2, DOWNLINK_RATE: 3, CAMERA_COVER: 4, COUNT: 4,
   /** In APID 11: this craft has no such equipment. */
   NOT_FITTED: 255,
-  HEATER_AUTO: 0, HEATER_ON: 1, HEATER_OFF: 2, GYRO_MAIN: 0, GYRO_SPARE: 1, RATE_HIGH: 0, RATE_LOW: 1, COVER_OPEN: 0, COVER_CLOSED: 1,
+  HEATER_AUTO: 0, HEATER_ON: 1, HEATER_OFF: 2, GYRO_MAIN: 0, GYRO_SPARE: 1, RATE_HIGH: 0, RATE_LOW: 1, RATE_RELAY: 2, COVER_OPEN: 0, COVER_CLOSED: 1,
   /** How many settings each item has, in item order. */
-  SETTINGS: [3, 2, 2, 2],
+  SETTINGS: [3, 2, 3, 2],
 } as const;
 
 export const Stage = { ACCEPTED: 1, COMPLETED: 2, REJECTED: 3 } as const;

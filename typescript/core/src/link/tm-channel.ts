@@ -64,11 +64,27 @@ export class TmChannel {
 
   /** Queues one whole space packet and returns the frames that are now full. */
   send(vc: number, packet: Uint8Array): Uint8Array[] {
+    this.queue(vc, packet);
+    return this.full(vc, this.channel(vc));
+  }
+
+  /** Queues one whole space packet for [take]. */
+  queue(vc: number, packet: Uint8Array): void {
     const c = this.channel(vc);
     if (packet.length < MIN_PACKET) throw new RangeError('not a space packet');
     c.add(packet);
     c.real = c.pending.length;
-    return this.full(vc, c);
+  }
+  /** Octets that wait, without the idle packet at their end. */
+  waiting(vc: number): number { return this.channel(vc).real; }
+  /** Whether what waits is enough for a frame without fill. */
+  hasFrame(vc: number): boolean { return this.waiting(vc) >= this.capacity(vc); }
+
+  /** The next frame, with an idle packet where the queue does not fill it. The rest of the queue stays. */
+  take(vc: number): Uint8Array {
+    const c = this.channel(vc), capacity = this.capacity(vc);
+    if (c.pending.length < capacity) c.add(this.idlePacket(Math.max(capacity - c.pending.length, MIN_PACKET)));
+    return this.next(vc, c, capacity);
   }
 
   /**

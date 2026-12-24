@@ -105,6 +105,9 @@ class FlightCore(
         private const val KEY_CAPTURE_TIMES = "captureTimes"
         const val HK_PERIOD_MS = 1000L
         const val ATT_PERIOD_MS = 200L
+        /** At the relay rate: attitude every second at most, and a recorded frame is repeated when no confirmation can still be on its way. */
+        private const val RELAY_ATT_PERIOD_MS = 1000L
+        private const val RELAY_RESEND_MS = 8000L
         const val ATT_PERIOD_MIN_MS = 100L
         const val ATT_PERIOD_MAX_MS = 2000L
         private const val KEY_BOOT = "bootCount"
@@ -320,7 +323,7 @@ class FlightCore(
         val utcMs = missionUtcMs(); val state = environment?.simState(utcMs) ?: return
         sink.sendText(Json.write(linkedMapOf("type" to "sim_state", "utcMs" to utcMs, "rate" to (if (schedule == null) 1.0 else schedule!!.rate.toDouble()),
             "linkMode" to (if (linkMode == LinkMode.MISSION) "MISSION" else "ENGINEERING"), "transmitting" to linkUp(),
-            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q) + (if (lowRate()) mapOf("downlinkBitRateBps" to downlinkBps()) else emptyMap())))
+            "rKm" to state.rKm, "vKmS" to state.vKmS, "q" to state.q) + (chosenBps()?.let { mapOf("downlinkBitRateBps" to it) } ?: emptyMap())))
     }
 
     /** Set the base policy of a channel (0 PHYSICAL, 1 SIMULATED, 2 AUTO). */
@@ -435,18 +438,26 @@ class FlightCore(
         lastTick = now
         if (uplinkUntil?.let { now >= it } == true) uplinkUntil = null
         frames?.transmitter(linkUp())
+        setSlowRate()
         if (now >= nextSimState || linkUp() != simStateLinkUp) { simStateLinkUp = linkUp(); sendSimState(now) }
         updateGps()
         pollCapture(now)
         sendTransfers(now)
         pollBattery()
         checkBattery(now)
-        if (linkUp() && recorder.isNotEmpty() && canPlayBack()) { if (playbackAck) recorder.sendWindow(now, ::sendPacket) else recorder.dump(::sendPacket) }
+        if (linkUp() && recorder.isNotEmpty() && canPlayBack()) {
+            // At the relay rate one frame waits and the others stay here, so that little is lost with the contact.
+            val room = { frames?.let { it.slow && it.hasFrame(SpaceLink.PLAYBACK) } != true }
+            if (playbackAck) recorder.sendWindow(now, ::sendPacket, if (relayRate()) RELAY_RESEND_MS else Recorder.RESEND_MS, room)
+            else recorder.dump(::sendPacket, room)
+            frames?.let { if (it.slow) it.flush(SpaceLink.PLAYBACK) }
+        }
         if (now - nextHk > 5 * HK_PERIOD_MS) nextHk = now
         while (now >= nextHk) { val lag = now - nextHk; emitHousekeeping(now, lag); emitSensors(now, lag); emitCraftStatus(lag); nextHk += HK_PERIOD_MS }
-        if (attPeriodMs == 0L) nextAtt = now
-        else if (now - nextAtt > 5 * attPeriodMs) nextAtt = now
-        while (attPeriodMs > 0 && now >= nextAtt) { emitAttitude(now, now - nextAtt); nextAtt += attPeriodMs }
+        val period = if (attPeriodMs > 0 && relayRate()) maxOf(attPeriodMs, RELAY_ATT_PERIOD_MS) else attPeriodMs
+        if (period == 0L || now - nextAtt > 5 * period) nextAtt = now
+        nextAtt = minOf(nextAtt, now + period) // the relay rate has ended
+        while (period > 0 && now >= nextAtt) { emitAttitude(now, now - nextAtt); nextAtt += period }
         if (nextGps < 0 || now - nextGps > 5 * GPS_PERIOD_MS) nextGps = now
         while (now >= nextGps) { emitGps(now - nextGps); nextGps += GPS_PERIOD_MS }
         frames?.let {
@@ -793,7 +804,7 @@ class FlightCore(
             answerPlain -> { link.flush(SpaceLink.LIVE); sink.sendBinary(bytes) }
             p is Packet.ImageChunk || p is Packet.FilePdu -> link.send(SpaceLink.IMAGES, bytes)
             (p is Packet.Housekeeping && p.playback) || (p is Packet.Sensors && p.playback) -> link.send(SpaceLink.PLAYBACK, bytes)
-            else -> link.send(SpaceLink.LIVE, bytes)
+            else -> link.send(SpaceLink.LIVE, bytes, urgent = p is Packet.Verification || p is Packet.SecurityReply)
         }
         return n
     }
@@ -941,7 +952,7 @@ class FlightCore(
                 if (item == Equipment.HEATER && setting == Equipment.HEATER_ON && savingBattery()) return reject(id, Reason.LOW_BATTERY)
                 if (!vehicle!!.setEquipment(item, setting)) return reject(id, Reason.BAD_ARGUMENTS)
                 verify(id, Stage.ACCEPTED, 0); verify(id, Stage.COMPLETED, 0)
-                if (item == Equipment.DOWNLINK_RATE) sendSimState(clock.monoMs())
+                if (item == Equipment.DOWNLINK_RATE) { setSlowRate(); sendSimState(clock.monoMs()) }
             }
             Opcode.CLEAR_OVERRIDE -> {
                 if (c.args.size != 1 || (c.args[0].toInt() and 0xFF) >= CHANNEL_COUNT) return reject(id, Reason.BAD_ARGUMENTS)
@@ -952,8 +963,28 @@ class FlightCore(
         }
     }
 
-    private fun lowRate() = config.radio?.downlinkLowBps != null && vehicle?.equipment?.get(Equipment.DOWNLINK_RATE - 1) == Equipment.RATE_LOW
-    private fun downlinkBps() = config.radio!!.let { if (lowRate()) it.downlinkLowBps!! else it.downlinkBps }
+    private fun rateSetting() = vehicle?.equipment?.get(Equipment.DOWNLINK_RATE - 1)
+    /** The rate that the ground chose instead of the high one. */
+    private fun chosenBps() = when (rateSetting()) {
+        Equipment.RATE_LOW -> config.radio?.downlinkLowBps
+        Equipment.RATE_RELAY -> config.radio?.downlinkRelayBps
+        else -> null
+    }
+    private fun downlinkBps() = chosenBps() ?: config.radio!!.downlinkBps
+    private fun paced() = config.radio != null && linkMode == LinkMode.MISSION
+    /** At the relay rate a frame takes about a second, so telemetry has to share the transmitter with everything else. */
+    private fun relayRate() = paced() && rateSetting() == Equipment.RATE_RELAY && chosenBps() != null
+    private fun setSlowRate() {
+        val link = frames ?: return
+        link.setSlowRate(if (relayRate()) downlinkBps() else null)
+        // The link keeps the time itself while it is slow, and that gives no transmit credit afterwards.
+        if (link.slow) transmitterFreeAt = maxOf(transmitterFreeAt, clock.monoMs().toDouble())
+    }
+    /** Whether pictures and files have to wait. The relay rate keeps one of their frames ready. */
+    private fun transmitterBusy(now: Long): Boolean {
+        val link = frames
+        return if (link != null && link.slow) link.hasFrame(SpaceLink.IMAGES) else paced() && transmitterFreeAt > now
+    }
 
     /**
      * Send what the transmitter has time for. A craft with a radio sends chunks at its bit rate, in real seconds; without
@@ -976,9 +1007,9 @@ class FlightCore(
             val ready = frames?.ready(SpaceLink.IMAGES) != false
             if (frames?.runningOut == true) return false // ends with the connection, without a final answer
             if (!ready) { transfers.removeFirst(); reject(t.commandId, Reason.HARDWARE_FAILURE); continue }
-            val paced = config.radio != null && linkMode == LinkMode.MISSION
+            val paced = paced()
             while (t.next < t.wanted.size) {
-                if ((paced && transmitterFreeAt > now) || left-- == 0) return false
+                if (transmitterBusy(now) || left-- == 0) return false
                 val k = t.wanted[t.next++]; val from = k * PacketCodec.MAX_CHUNK
                 val part = t.data.copyOfRange(from, minOf(t.data.size, from + PacketCodec.MAX_CHUNK))
                 val link = frames; val sentBefore = link?.framesSent ?: 0L
@@ -993,7 +1024,7 @@ class FlightCore(
                 if (paced) transmitterFreeAt += bits * 1000.0 / downlinkBps()
             }
             // The last chunk has to be out before the transfer counts as done.
-            if (paced && transmitterFreeAt > now) return false
+            if (frames?.slow == true) { if (frames!!.waiting(SpaceLink.IMAGES)) return false } else if (transmitterBusy(now)) return false
             transfers.removeFirst()
             verify(t.commandId, Stage.COMPLETED, 0, u16b(t.imageId) + u16b(t.chunkCount))
         }
@@ -1092,11 +1123,11 @@ class FlightCore(
         val entity = files ?: return
         val link = frames ?: return
         if (!canSendFiles()) return
-        val paced = config.radio != null && linkMode == LinkMode.MISSION
+        val paced = paced()
         if (filesIdle) transmitterFreeAt = maxOf(transmitterFreeAt, now.toDouble())
         var left = FILE_PDUS_AT_ONCE
         while (true) {
-            if ((paced && transmitterFreeAt > now) || left-- == 0) { filesIdle = false; break }
+            if (transmitterBusy(now) || left-- == 0) { filesIdle = false; break }
             val sentBefore = link.framesSent
             val pdu = entity.nextPdu(now)
             if (pdu != null) sendPacket(Packet.FilePdu(pdu)) else link.flush(SpaceLink.IMAGES)

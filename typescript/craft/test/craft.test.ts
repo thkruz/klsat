@@ -74,7 +74,7 @@ describe('profiles', () => {
     ['up not square', { camera: { up: [0, 1, 1] } }], ['no up', { camera: { up: [0, 0, 0] } }], ['too wide', { camera: { fovDeg: 180 } }],
     ['half a pixel', { camera: { widthPx: 1280.5 } }], ['too many pixels', { camera: { heightPx: 9000 } }],
     ['unknown equipment', { equipment: ['spareWheel'] }], ['equipment not a list', { equipment: 'spareGyro' }],
-    ['low rate above the high one', { radio: { downlink: { lowBitRateBps: 2_000_000 } } }], ['another schema', { schema: 'other' }],
+    ['low rate above the high one', { radio: { downlink: { lowBitRateBps: 2_000_000 } } }], ['relay rate above the low one', { radio: { downlink: { relayBitRateBps: 125_000 } } }], ['relay rate without a low one', { radio: { downlink: { lowBitRateBps: null } } }], ['another schema', { schema: 'other' }],
   ])('refuses one with %s', (_, change) => expect(() => merged(change)).toThrow());
   it('refuses an empty one, and knows only its own names', () => {
     expect(() => parseProfile('{"schema":"klsat.craft/1"}')).toThrow(); expect(bundledProfile('nope')).toBeNull(); expect(bundledProfile('../klsat-2')).toBeNull();
@@ -171,7 +171,7 @@ describe('a craft with flight software', () => {
 describe('the hello and the simulator state', () => {
   const fixtures: any[] = json('protocol/hello-fixtures.json');
   it('carry the radio and the link of the shared fixtures', () => {
-    const withCraft = fixtures.map((f) => JSON.parse(f.text)).find((h) => h.craft), linked = fixtures.find((f) => f.name === 'hello-sim-link');
+    const withCraft = JSON.parse(fixtures.find((f) => f.name === 'hello-sim-klsat-2-relay-rate').text), linked = fixtures.find((f) => f.name === 'hello-sim-link');
     const r = craftRig({ config: { link: simLink() } }); r.core.sendHello();
     expect(JSON.parse(r.texts[0]).craft).toEqual(withCraft.craft); expect(JSON.parse(r.texts[1]).type, 'the state follows at once').toBe('sim_state');
     expect(capabilities(r)).toMatchObject({ link: linked.link, files: linked.files });
@@ -201,9 +201,10 @@ describe('equipment', () => {
   });
   it('refuses what the craft does not have or know', () => {
     const r = rig();
-    for (const a of [[], [1], [1, 0, 0], [0, 0], [5, 0], [255, 0], [1, 3], [2, 2], [3, 2], [4, 2], [4, 255]]) expect(send(r, Opcode.SET_EQUIPMENT, ...a), `${a}`).toEqual(BAD);
+    for (const a of [[], [1], [1, 0, 0], [0, 0], [5, 0], [255, 0], [1, 3], [2, 2], [3, 3], [4, 2], [4, 255]]) expect(send(r, Opcode.SET_EQUIPMENT, ...a), `${a}`).toEqual(BAD);
     const plain = rig({}, { ...profile, equipment: [], radio: { ...profile.radio!, downlinkLowBps: undefined } });
     expect(capabilities(plain).equipment).toEqual([1]); expect([2, 3, 4, 1].map((i) => set(plain, i, 1))).toEqual([BAD, BAD, BAD, OK]);
+    const twoRates = rig({}, { ...profile, radio: { ...profile.radio!, downlinkRelayBps: undefined } }); expect([1, 2].map((s) => set(twoRates, 3, s))).toEqual([OK, BAD]);
     expect(capabilities(craftRig({ pictures: undefined })).equipment, 'no camera, no cover').toEqual([1, 2, 3]);
     expect(set(rig({ linkMode: 'MISSION', contact: false }), 1, 1)).toEqual([3, 4]);
   });
