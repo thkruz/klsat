@@ -11,7 +11,8 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 | `typescript/craft` | The same spacecraft model as `kotlin/craft`, and saving and restoring a running craft |
 | `typescript/node` | The desktop simulator as a Node program: it connects to KLGS as the Android app does |
 | `profiles` | The spacecraft profiles, which both ports read |
-| `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
+| `relays` | Relay satellites that a craft can talk through, as data |
+| `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures. [REPEATER.md](protocol/REPEATER.md) describes satellites that pass a signal on. |
 | `conformance` | [Test cases](conformance/README.md) that every port of KLSAT must pass |
 
 The Android app that runs the same core on a phone is a separate, private project.

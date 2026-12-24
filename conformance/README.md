@@ -2,7 +2,7 @@
 
 KLSAT has more than one port. Every port must pass every case here, so that they behave as the same spacecraft. The tests of a port read these files; none of them holds a copy.
 
-[`protocol`](../protocol) has the cases for packets, commands, the hello message and encryption. Those are part of the wire protocol, and ground software uses them too. The cases here are about the spacecraft only.
+[`protocol`](../protocol) has the cases for packets, commands, the hello message and encryption. Those are part of the wire protocol, and ground software uses them too. It also has `vectors/repeater.json`, which `repeater_reference.py` in this folder writes. The ports of KLSAT do not calculate repeaters yet, so they do not read it. The cases here are about the spacecraft only.
 
 | File | What it holds | How exact |
 |---|---|---|
