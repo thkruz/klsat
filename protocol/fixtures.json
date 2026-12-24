@@ -2133,5 +2133,18 @@
    "playback": false,
    "pduHex": "b10000"
   }
+ },
+ {
+  "name": "cmd-set-equipment-rate-relay",
+  "hex": "1805c013000e000001a28b992800000000140b0302",
+  "decoded": {
+   "kind": "command",
+   "seq": 19,
+   "utcMs": 1797638400000,
+   "commandId": 20,
+   "opcode": 11,
+   "item": 3,
+   "setting": 2
+  }
  }
 ]
