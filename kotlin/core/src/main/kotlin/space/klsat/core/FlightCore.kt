@@ -13,6 +13,8 @@ import space.klsat.core.link.security.KeyFile
 
 /** Assumed: time enough for the answers, and for the ground's next command. */
 const val UPLINK_WINDOW_S = 60
+/** Assumed: a picture may keep the transmitter on this long after the last authenticated frame. */
+const val UPLINK_LIMIT_S = 1800
 
 /** Static description of the platform the core runs on. */
 data class FlightConfig(
@@ -196,6 +198,8 @@ class FlightCore(
     var lastCommandMono: Long? = null; private set
     /** An authenticated frame holds the transmitter on until this monotonic time. */
     private var uplinkUntil: Long? = null
+    /** A picture on its way keeps the transmitter on up to this monotonic time. */
+    private var uplinkLimit = 0L
 
     /** The link layer reports its connection here; [token] identifies the socket, so a late close of an old one is ignored. */
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
@@ -220,7 +224,7 @@ class FlightCore(
 
     /** True while a capture runs, recorded frames still wait for playback over an open link, or the socket has unsent bytes. */
     @Synchronized fun busy(): Boolean = linkToken != null &&
-        (captureState == 1 || (linkUp() && transfers.isNotEmpty()) || (linkUp() && filesOn && files?.transactions?.isNotEmpty() == true) || (linkUp() && recorder.isNotEmpty() && !playbackHeld) || sink.backlog() > 0)
+        (captureState == 1 || (linkUp() && picturesRunning()) || (linkUp() && recorder.isNotEmpty() && !playbackHeld) || sink.backlog() > 0)
 
     // --- state ---
     var mode = 0; private set
@@ -409,10 +413,21 @@ class FlightCore(
         val now = clock.monoMs()
         val was = linkUp()
         uplinkUntil = now + config.uplinkWindowS * 1000L
+        uplinkLimit = now + UPLINK_LIMIT_S * 1000L
         frames?.transmitter(true)
         // The ground learns that the transmitter is on before it gets the answers.
         if (!was) { simStateLinkUp = true; sendSimState(now) }
     }
+
+    /** The window starts again while a picture is on its way: the ground has nothing to send until it is there. */
+    private fun holdForPicture(now: Long) {
+        val until = uplinkUntil ?: return
+        if (now >= until || contact == 1 || !picturesRunning()) return
+        uplinkUntil = maxOf(until, minOf(now + config.uplinkWindowS * 1000L, uplinkLimit))
+    }
+
+    /** Image chunks or files that the ground asked for are not finished. */
+    private fun picturesRunning() = transfers.isNotEmpty() || (filesOn && files?.transactions?.isNotEmpty() == true)
 
     /** The simulator's way out when one side lost its keys or numbers. It is no transmission and works out of contact. */
     private fun resetLink(link: SpaceLink, o: Map<*, *>) {
@@ -436,6 +451,7 @@ class FlightCore(
         if (lastTick < 0) { lastTick = now; nextHk = now; nextAtt = now; nextGps = now }
         advanceModel(now)
         lastTick = now
+        holdForPicture(now)
         if (uplinkUntil?.let { now >= it } == true) uplinkUntil = null
         frames?.transmitter(linkUp())
         setSlowRate()

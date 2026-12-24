@@ -6,12 +6,12 @@ import { encodeCltu, testKey } from './ground.ts';
 import { scheduleJson } from './harness.ts';
 
 /** The shared cases of `conformance/flight/uplink.json`. The format is in `conformance/README.md`. */
-interface Case { name: string; link?: boolean; steps: Record<string, any>[] }
+interface Case { name: string; link?: boolean; files?: boolean; steps: Record<string, any>[] }
 const cases: Case[] = JSON.parse(readFileSync(new URL('../../../conformance/flight/uplink.json', import.meta.url), 'utf8')).cases;
 
 it.each(cases.map((c) => [c.name, c] as const))('uplink: %s', (_, c) => {
   const link = c.link === false ? null : simLink(), ground = new TestGround();
-  const r = new LinkRig({ link, ground }).connect();
+  const r = new LinkRig({ link, ground }).connect(c.files ? { link: 1, files: 1 } : undefined);
   let last: Uint8Array = new Uint8Array(0);
   r.step(100, 100);
   c.steps.forEach((s, i) => {
@@ -26,7 +26,8 @@ it.each(cases.map((c) => [c.name, c] as const))('uplink: %s', (_, c) => {
     } else if (s.expedited) {
       last = ground.expedited(r.packet(s.expedited.op, hex(s.expedited.args), s.expedited.id));
       send(last);
-    } else if (s.procedure) send(ground.security(hex(s.procedure)));
+    } else if (s.picture) send(ground.ad(r.packet(5, [0, r.images.save(new Uint8Array(s.picture.bytes), 0)], s.picture.id)));
+    else if (s.procedure) send(ground.security(hex(s.procedure)));
     else if (s.unlock) send(ground.unlock());
     else if (s.replay) send(last);
     else if (s.runMs) r.step(s.runMs, 100);
@@ -58,8 +59,19 @@ test('uplink: a saved window goes on for the time that was left', () => {
   expect(frames(2000)).toBeGreaterThan(0);
   frames(30_000);
   expect(frames(3000)).toBe(0);
-  delete state.times.uplinkUntil; // a save from before the window
+  delete state.times.uplinkUntil; delete state.times.uplinkLimit; // a save from before the window
   const old = new LinkRig();
   old.core.restore(state);
   expect(old.core.save().times.uplinkUntil).toBeNull();
+});
+
+test('uplink: a saved picture limit goes on for the time that was left', () => {
+  const first = connected();
+  first.core.onText(scheduleJson({ contact: false }));
+  first.command(1);
+  first.step(50_000, 100).disconnect();
+  const r = new LinkRig({ ground: first.ground });
+  r.core.restore(JSON.parse(JSON.stringify(first.core.save())));
+  expect(r.core.save().times.uplinkLimit).toBe(first.core.save().times.uplinkLimit);
+  expect(r.core.save().times.uplinkLimit).toBeGreaterThan(1_740_000);
 });

@@ -28,6 +28,15 @@
     {"runMs":3000,"expect":{"downlink":false}},
     {"replay":true,"expect":{"replies":[],"downlink":false}}
   ]},
+  {"name":"a file keeps the transmitter on until the craft gives up on a silent ground","files":true,"source":"protocol: Authenticated frames out of contact; Pictures by CFDP, timers: 120 EOF of 5 s, then 6 EOF (cancel), then 60 s","steps":[
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":false,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"picture":{"id":1,"bytes":3000}},
+    {"runMs":620000},
+    {"runMs":60000},
+    {"runMs":3000,"expect":{"downlink":true}},
+    {"runMs":15000},
+    {"runMs":3000,"expect":{"downlink":false}}
+  ]},
   {"name":"a repeated Type-BD frame after the window is refused by link security","source":"protocol: Authenticated frames out of contact","steps":[
     {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":false,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
     {"expedited":{"id":1,"op":2,"args":"00"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]],"downlink":true}},

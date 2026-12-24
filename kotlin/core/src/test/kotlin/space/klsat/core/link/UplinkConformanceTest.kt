@@ -23,7 +23,8 @@ class UplinkConformanceTest {
     private fun run(c: Map<*, *>) {
         val link = SpaceLinkConfig(SpaceLinkConfig.KLSAT_1, KeyFile.parse(linkTestKeys()), allowReset = true)
         val r = LinkRig(link = link.takeIf { c["link"] != false })
-        r.connect(); r.step(100, 100)
+        if (c["files"] == true) r.connect("1,\"files\":1") else r.connect()
+        r.step(100, 100)
         var last = ByteArray(0)
         fun send(bytes: ByteArray) { r.send(bytes); r.step(100, 100) }
         fun packet(m: Map<*, *>) = r.packet((m["op"] as Number).toInt(), *hex(m["args"] as String), id = (m["id"] as Number).toLong())
@@ -43,6 +44,11 @@ class UplinkConformanceTest {
                     val m = s[action] as Map<*, *>
                     last = r.ground.expedited(packet(m))
                     send(last)
+                }
+                "picture" -> {
+                    val m = s[action] as Map<*, *>
+                    val image = r.store.save(ByteArray((m["bytes"] as Number).toInt()), 0)
+                    send(r.ground.ad(r.packet(Opcode.GET_IMAGE, 0, image.toByte(), id = (m["id"] as Number).toLong())))
                 }
                 "procedure" -> send(r.ground.security(hex(s[action] as String)))
                 "unlock" -> send(r.ground.unlock())
