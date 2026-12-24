@@ -61,7 +61,7 @@ The clock starts at monotonic time 1,000,000 ms and UTC 1797638400000 ms, and th
 
 `flight/uplink.json` runs the flight core alone with the space link and the test keys (every octet of a key is its ID), and
 a ground of the port's tests that builds and reads frames. The connection begins with `paired` taking the link. `link: false`
-gives a craft without it. Clock and ticks are as in the flight cases, and every action that sends is followed by one tick.
+gives a craft without it; with `files: true` the ground also takes pictures as files, and never answers one. Clock and ticks are as in the flight cases, and every action that sends is followed by one tick.
 
 | Action | Meaning |
 |---|---|
@@ -71,6 +71,7 @@ gives a craft without it. Clock and ticks are as in the flight cases, and every 
 | `frame` | A command in a Type-AD frame; with `forged`, under a wrong key |
 | `procedure` | A link security PDU in hex, in a frame |
 | `expedited` | A command in a Type-BD frame on VC 1 |
+| `picture` | GET_IMAGE in a Type-AD frame, for a new picture of `bytes` octets |
 | `unlock` | The COP-1 control command Unlock |
 | `replay` | The last `frame` or `expedited` again, octet for octet |
 

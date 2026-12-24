@@ -100,6 +100,34 @@ class RelayRateTest {
         assertEquals(done, r.stages(id)); assertContentEquals(picture(6000), receiver.data)
     }
 
+    private fun outOfContact(link: String = "1") = relay(scheduleJson(contact = false, events = ""), link, contact = false).also { it.rate(Equipment.RATE_RELAY); it.step(3000) }
+    private fun LinkRig.down(): Boolean { val n = ground.frames.size; step(3000); return ground.frames.size > n }
+
+    @Test fun outOfContactAWholeFileArrives() {
+        val r = outOfContact("1,\"files\":1"); val receiver = TestReceiver(); var seen = 0; var last = 0L
+        r.ask(Opcode.GET_IMAGE, 0, r.stored(95_163))
+        assertTrue(r.until(400) {
+            val all = r.received<Packet.FilePdu>()
+            while (seen < all.size) receiver.receive(all[seen++].pdu)
+            while (true) { r.send(r.ground.ad(PacketCodec.encode(Packet.FilePdu(receiver.nextPdu(r.clock.mono) ?: break, fromGround = true), 0))); last = r.clock.mono }
+            receiver.complete
+        } > 120)
+        assertContentEquals(picture(95_163), receiver.data)
+        r.step(last + 55_000 - r.clock.mono); assertTrue(r.down()); r.step(6000); assertFalse(r.down())
+    }
+
+    @Test fun outOfContactAllImageChunksArrive() {
+        val r = outOfContact(); val id = r.ask(Opcode.GET_IMAGE, 0, r.stored(95_163))
+        assertTrue(r.until(400) { r.stages(id).size == 2 } > 120); assertEquals(done, r.stages(id))
+        r.step(50_000); assertTrue(r.down()); r.step(12_000); assertFalse(r.down())
+    }
+
+    @Test fun aPictureHoldsTheTransmitterForThirtyMinutesAtMost() {
+        val r = outOfContact(); val id = r.ask(Opcode.GET_IMAGE, 0, r.stored(2_000_000))
+        r.step(1_795_000); assertTrue(r.down()); r.step(6000); assertFalse(r.down())
+        assertEquals(listOf(Stage.ACCEPTED, Stage.REJECTED), r.stages(id)); assertEquals(Reason.NO_CONTACT, r.answers(r.ground.packets, id).last().reason)
+    }
+
     @Test fun theRecorderIsPlayedBackOnce() {
         for (ack in listOf(true, false)) {
             val r = relay(scheduleJson(contact = false, events = """{"tS":60,"kind":"AOS"}"""), "1,\"playbackAck\":$ack", contact = false)

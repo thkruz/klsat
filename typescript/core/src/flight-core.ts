@@ -82,6 +82,8 @@ export interface Capabilities {
 /** Static description of the platform the core runs on. Sources: 1 physical, 2 simulated. */
 /** Assumed: time enough for the answers, and for the ground's next command. */
 export const UPLINK_WINDOW_S = 60;
+/** Assumed: a picture may keep the transmitter on this long after the last authenticated frame. */
+export const UPLINK_LIMIT_S = 1800;
 
 export interface FlightConfig {
   /** "sim" or "phone" (sent in hello). */
@@ -196,6 +198,8 @@ export class FlightCore {
 
   /** An authenticated frame holds the transmitter on until this monotonic time. */
   private uplinkUntil: number | null = null;
+  /** A picture on its way keeps the transmitter on up to this monotonic time. */
+  private uplinkLimit: number | null = null;
 
   private instruction: ContactInstruction | null = null;
   private linkToken: unknown = null;
@@ -330,8 +334,7 @@ export class FlightCore {
   get busy(): boolean {
     if (!this.linkConnected) return false;
     if (this.captureState === Capture.RUNNING || (this.host.sink.backlog?.() ?? 0) > 0) return true;
-    const files = this.filesOn && this.files !== null && this.files.transactions.length > 0;
-    return this.linkUp && (this.transfers.length > 0 || files || (!this.recorder.isEmpty && !this.playbackHeld));
+    return this.linkUp && (this.picturesRunning || (!this.recorder.isEmpty && !this.playbackHeld));
   }
 
   /** The space link for the hello. The host asks for it, and the craft withholds it while SAFE could be lost in it. */
@@ -429,6 +432,7 @@ export class FlightCore {
         lastTick: this.lastTick === null ? null : since(this.lastTick), nextGps: this.nextGps === null ? null : since(this.nextGps),
         lastCommandMono: this.lastCommandMono === null ? null : since(this.lastCommandMono),
         uplinkUntil: this.uplinkUntil === null ? null : since(this.uplinkUntil),
+        uplinkLimit: this.uplinkLimit === null ? null : since(this.uplinkLimit),
       },
       schedule: s && { ...s, track: s.track && { stepS: s.track.stepS, samples: s.track.samples } },
       policies: [...this.basePolicy],
@@ -454,6 +458,7 @@ export class FlightCore {
       t0Mono: t0Mono + now, nextHk: nextHk + now, nextAtt: nextAtt + now, nextSimState: nextSimState + now,
       lastTick: at(lastTick), nextGps: at(nextGps), lastCommandMono: at(lastCommandMono),
       uplinkUntil: at(state.times.uplinkUntil ?? null), // left out by an older save
+      uplinkLimit: at(state.times.uplinkLimit ?? null),
     });
     this.schedule = s && { ...s, track: s.track && GroundTrack.fromJson(s.track) };
     state.policies.forEach((p, i) => { this.basePolicy[i] = p; });
@@ -565,9 +570,22 @@ export class FlightCore {
     if (this.linkMode !== 'MISSION' || this.contact === Contact.AOS) return;
     const now = this.clock.monoMs(), was = this.linkUp;
     this.uplinkUntil = now + (this.config.uplinkWindowS ?? UPLINK_WINDOW_S) * 1000;
+    this.uplinkLimit = now + UPLINK_LIMIT_S * 1000;
     this.frames?.transmitter(true);
     // The ground learns that the transmitter is on before it gets the answers.
     if (!was) { this.simStateLinkUp = true; this.sendSimState(now); }
+  }
+
+  /** The window starts again while a picture is on its way: the ground has nothing to send until it is there. */
+  private holdForPicture(now: number): void {
+    const until = this.uplinkUntil;
+    if (until === null || now >= until || this.contact === Contact.AOS || !this.picturesRunning) return;
+    this.uplinkUntil = Math.max(until, Math.min(now + (this.config.uplinkWindowS ?? UPLINK_WINDOW_S) * 1000, this.uplinkLimit ?? until));
+  }
+
+  /** Image chunks or files that the ground asked for are not finished. */
+  private get picturesRunning(): boolean {
+    return this.transfers.length > 0 || (this.filesOn && this.files !== null && this.files.transactions.length > 0);
   }
 
   /** The simulator's way out when one side lost its keys or numbers. It is no transmission and works out of contact. */
@@ -592,6 +610,7 @@ export class FlightCore {
     if (this.lastTick === null) this.lastTick = this.nextHk = this.nextAtt = this.nextGps = now;
     this.advanceModel(now);
     this.lastTick = now;
+    this.holdForPicture(now);
     if (this.uplinkUntil !== null && now >= this.uplinkUntil) this.uplinkUntil = null;
     this.frames?.transmitter(this.linkUp);
     this.setSlowRate();

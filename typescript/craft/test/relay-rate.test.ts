@@ -93,6 +93,43 @@ describe('the relay rate', () => {
     expect(receiver.data).toEqual(data);
   });
 
+  describe('out of contact', () => {
+    const start = (files: boolean): Relay => {
+      const r = Relay.start({ schedule: { contact: false, events: [] }, paired: files ? { files: 1 } : {} });
+      r.rate(Equipment.RATE_RELAY); r.step(3000); return r;
+    };
+    const down = (r: Relay): boolean => { const n = r.ground.frames.length; r.step(3000); return r.ground.frames.length > n; };
+
+    it('sends a whole file, then goes off 60 s after the last frame of the ground', () => {
+      const r = start(true), data = picture(95_163), receiver = new TestReceiver(); let seen = 0, last = 0;
+      r.ask(GET_IMAGE, [0, r.images.save(data, 0)]);
+      expect(r.until(() => {
+        const all = r.received('filePdu');
+        for (; seen < all.length; seen++) receiver.receive(all[seen].pdu);
+        for (let p; (p = receiver.nextPdu(r.clock.mono));) { r.send(r.ground.ad(encodePacket({ kind: 'filePdu', pdu: p, fromGround: true }, 0))); last = r.clock.mono; }
+        return receiver.complete;
+      }, 400)).toBeGreaterThan(120);
+      expect(receiver.data).toEqual(data);
+      r.step(last + 55_000 - r.clock.mono); expect(down(r)).toBe(true);
+      r.step(6000); expect(down(r)).toBe(false);
+    });
+
+    it('sends all image chunks, then goes off after 60 s', () => {
+      const r = start(false), id = r.ask(GET_IMAGE, [0, r.images.save(picture(95_163), 0)]);
+      expect(r.until(() => r.stages(id).length === 2, 400)).toBeGreaterThan(120);
+      expect(r.stages(id)).toEqual(DONE);
+      r.step(50_000); expect(down(r)).toBe(true);
+      r.step(12_000); expect(down(r)).toBe(false);
+    });
+
+    it('stops 30 min after the last frame of the ground', () => {
+      const r = start(false), id = r.ask(GET_IMAGE, [0, r.images.save(picture(2_000_000), 0)]);
+      r.step(1_795_000); expect(down(r)).toBe(true);
+      r.step(6000); expect(down(r)).toBe(false);
+      expect(r.stages(id)).toEqual([1, 3]); expect(r.reasons(id).at(-1)).toBe(4);
+    });
+  });
+
   it.each([true, false])('plays the recorder back, confirmed: %s', (playbackAck) => {
     const r = Relay.start({ schedule: { contact: false, events: [[60, 'AOS']] }, paired: { playbackAck } });
     r.step(59_000); r.rate(Equipment.RATE_RELAY); // the uplink is always heard, and the transmitter stays on a while for it

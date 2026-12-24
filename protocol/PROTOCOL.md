@@ -631,6 +631,10 @@ only during its contact list. The contact list stays the plan of its transmitter
   holds is carried out, until 60 s later on the craft's monotonic clock. Each further one starts the 60 s again. The
   duration is an assumed value, which a craft may be configured to change. At its end the transmitter goes off as at LOS.
   While it is on, the craft sends as in contact, recorder playback included, and does not sleep.
+- While a picture that the ground asked for is on its way, the 60 s start again all the time, so they run from its end. This
+  holds for image chunks and for files, a file until its transaction ends. The ground has nothing to send in that time, and at
+  the relay rate most pictures take longer than 60 s. The limit is 30 min after the last authenticated frame, also an
+  assumed value. A ground that needs longer sends any command. An older craft stops 60 s after the last authenticated frame.
 - A command in such a frame is not rejected with reason 4, and a security procedure is carried out. After the schedule has
   expired the rule of reason 8 stays, and the answer is sent.
 - The `contact` flag, passes, the contact handshake and scheduled events follow the contact list as before.
