@@ -1,0 +1,14 @@
+{
+  "name": "@klsat/node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "klsat-sim": "./src/main.ts" },
+  "dependencies": {
+    "@klsat/core": "0.1.0",
+    "@klsat/craft": "0.1.0",
+    "ws": "^8.18.0"
+  }
+}

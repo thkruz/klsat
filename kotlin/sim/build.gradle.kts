@@ -19,4 +19,6 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+// The test picture is shared with the TypeScript port.
+tasks.processResources { from("../../assets/test-pattern.jpg") }
 tasks.test { useJUnitPlatform() }

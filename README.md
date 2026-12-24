@@ -9,6 +9,7 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 | `kotlin/sim` | The flight core as a desktop program |
 | `typescript/core` | The same flight core in TypeScript, for a web page or Node: packets, commands, space link, file transfer and power save. |
 | `typescript/craft` | The same spacecraft model as `kotlin/craft`, and saving and restoring a running craft |
+| `typescript/node` | The desktop simulator as a Node program: it connects to KLGS as the Android app does |
 | `profiles` | The spacecraft profiles, which both ports read |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
 | `conformance` | [Test cases](conformance/README.md) that every port of KLSAT must pass |
@@ -41,7 +42,15 @@ npm ci
 npm run build
 ```
 
-This checks the types and runs the tests. The port has no program of its own yet. The host page or program gives it the clock, storage, hardware and connection, and calls `tick`. It keeps no global state, so several spacecraft can run side by side.
+This checks the types and runs the tests. To run a spacecraft in Node, start a KLGS ground server as above, then:
+
+```sh
+npm run sim -- --host localhost --token dev
+```
+
+It takes the same arguments and environment variables as the Kotlin simulator, and its state has the same files in `.klsat-sim`. The two can use one folder in turn, not at the same time. `createSimulator` in `typescript/node` runs the same spacecraft inside another Node program.
+
+`typescript/core` and `typescript/craft` also run without that program. The host page or program gives them the clock, storage, hardware and connection, and calls `tick`. They keep no global state, so several spacecraft can run side by side.
 
 `saveSession` in `typescript/craft` returns a running spacecraft as plain data for JSON. `restoreSession` puts it into a new core and craft of the same profile, which then go on exactly as the saved one would have. Mission time does not pass in between while there is a schedule. Without one, the orbit moves to the present. For a flight core without a craft, use its `save` and `restore`.
 
