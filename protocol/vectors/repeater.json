@@ -350,6 +350,137 @@
    }
   },
   {
+   "name": "two-carriers-solid-state-intercept",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "sspa",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -138.0448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -138.0448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 9.9081,
+    "outputBackoffDb": 9.9148,
+    "carrierToIm3Db": 42.8795,
+    "carriers": [
+     {
+      "eirpDbw": 22.9672,
+      "receiveCn0DbHz": 88.5544,
+      "intermodulationCn0DbHz": 115.3245,
+      "upstreamCn0DbHz": 88.5452
+     },
+     {
+      "eirpDbw": 22.9672,
+      "receiveCn0DbHz": 88.5544,
+      "intermodulationCn0DbHz": 115.3245,
+      "upstreamCn0DbHz": 88.5452
+     }
+    ]
+   }
+  },
+  {
+   "name": "level-held-two-carriers",
+   "source": "formulas in REPEATER.md",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "alc",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0,
+    "alcOboDb": 3,
+    "alcRangeDb": 20
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -137.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -137.7448,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 9.6152,
+    "outputBackoffDb": 3.0,
+    "carrierToIm3Db": 20.19,
+    "carriers": [
+     {
+      "eirpDbw": 29.8891,
+      "receiveCn0DbHz": 88.8544,
+      "intermodulationCn0DbHz": 92.6422,
+      "upstreamCn0DbHz": 87.3375
+     },
+     {
+      "eirpDbw": 29.8891,
+      "receiveCn0DbHz": 88.8544,
+      "intermodulationCn0DbHz": 92.6422,
+      "upstreamCn0DbHz": 87.3375
+     }
+    ]
+   }
+  },
+  {
+   "name": "weak-carrier-makes-no-products",
+   "source": "formulas in REPEATER.md; the second carrier has -12 dB C/N",
+   "op": "operate",
+   "channel": {
+    "sfdDbwM2": -88,
+    "gOverTDbK": -2,
+    "eirpDbw": 36,
+    "amplifier": "twta",
+    "gainMode": "fgm",
+    "receiveHz": 6000000000.0,
+    "bandwidthHz": 36000000.0
+   },
+   "carriers": [
+    {
+     "isotropicDbw": -127.7448,
+     "bandwidthHz": 10000000.0
+    },
+    {
+     "isotropicDbw": -168.5992,
+     "bandwidthHz": 10000000.0
+    }
+   ],
+   "expect": {
+    "inputBackoffDb": 2.7054,
+    "outputBackoffDb": 0.4147,
+    "carrierToIm3Db": null,
+    "carriers": [
+     {
+      "eirpDbw": 35.5646,
+      "receiveCn0DbHz": 98.8544,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 98.8544
+     },
+     {
+      "eirpDbw": -5.2898,
+      "receiveCn0DbHz": 58.0,
+      "intermodulationCn0DbHz": null,
+      "upstreamCn0DbHz": 58.0
+     }
+    ]
+   }
+  },
+  {
    "name": "noise-only",
    "source": "formulas in REPEATER.md",
    "op": "operate",
@@ -420,7 +551,7 @@
    "source": "by hand: 42164 - 6928 km, straight down",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     6928.0,
     0,
@@ -438,7 +569,7 @@
    "source": "by hand: Earth is between the two",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     -6928.0,
     0,
@@ -456,7 +587,7 @@
    "source": "by hand: atan(6928 / 42164) = 9.33 degrees",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     0,
     0,
@@ -471,10 +602,10 @@
   },
   {
    "name": "view-narrow-field",
-   "source": "as before, outside a field of 8.7 degrees",
+   "source": "as before, over a limit of 8.7 degrees",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 8.7,
+   "maxOffNadirDeg": 8.7,
    "craftKm": [
     0,
     0,
@@ -492,7 +623,7 @@
    "source": "formulas in REPEATER.md",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     -1909.616,
     6659.621,
@@ -510,7 +641,7 @@
    "source": "formulas in REPEATER.md",
    "op": "view",
    "lonDeg": 0,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     -2369.516,
     6510.19,
@@ -525,10 +656,10 @@
   },
   {
    "name": "view-high-craft",
-   "source": "outside the field although nothing is in the way",
+   "source": "over the limit although nothing is in the way",
    "op": "view",
    "lonDeg": 90,
-   "fieldOfViewDeg": 10.5,
+   "maxOffNadirDeg": 10.5,
    "craftKm": [
     20000,
     0,

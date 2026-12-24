@@ -3,9 +3,10 @@
  "name": "KLSAT Relay 1",
  "lonDeg": -40,
  "repeater": {
+  "version": 1,
   "sides": {
    "ground": { "toward": "ground", "terminal": { "latDeg": 30, "lonDeg": -30, "altM": 0 } },
-   "space": { "toward": "spacecraft", "gOverTDbK": 8.5, "eirpDbw": 48.5, "fieldOfViewDeg": 10.5, "extraLossDb": 1 }
+   "space": { "toward": "spacecraft", "gOverTDbK": 8.5, "eirpDbw": 48.5, "maxOffNadirDeg": 10.5, "extraLossDb": 1 }
   },
   "channels": [
    { "id": "forward", "from": "ground", "to": "space", "sendHz": 2067000000, "bandwidthHz": 20000000, "sendPolarization": "RHCP", "groundHopCn0DbHz": 90 },
@@ -14,7 +15,8 @@
  },
  "sources": {
   "gOverTDbK, eirpDbw, bandwidthHz": "Toral et al., Payload Performance of Third Generation TDRS and Future Services, NTRS 20170010176, Table 3, S-band single access, specified minimum",
-  "fieldOfViewDeg": "the same paper, Table 4, program track of spacecraft in low orbit",
-  "lonDeg, terminal, extraLossDb, groundHopCn0DbHz, polarization": "assumed"
+  "maxOffNadirDeg": "the same paper, Table 4, program track of spacecraft in low orbit",
+  "sendHz, receiveHz": "the radio of KLSAT-2, inside the bands of Table 1",
+  "lonDeg, terminal, extraLossDb, groundHopCn0DbHz, sendPolarization, receivePolarization": "assumed"
  }
 }

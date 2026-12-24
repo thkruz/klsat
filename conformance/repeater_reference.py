@@ -92,6 +92,11 @@ operating('two-carriers-solid-state', F, [hand - 3, hand - 3], amplifier='sspa')
 operating('level-held', F, [hand - 10], gainMode='alc', alcOboDb=3, alcRangeDb=20)
 operating('level-lost', F, [hand - 40], gainMode='alc', alcOboDb=3, alcRangeDb=20, gOverTDbK=10)
 operating('level-held-solid-state', F, [hand - 5, hand - 5], amplifier='sspa', gainMode='alc', alcOboDb=2, alcRangeDb=15)
+operating('two-carriers-solid-state-intercept', F, [hand - 10.3, hand - 10.3], amplifier='sspa')
+assert abs(cases[-1]['expect']['carrierToIm3Db'] - 43) < 0.5  # the curve alone gives over 55 dB
+operating('level-held-two-carriers', F, [hand - 10, hand - 10], gainMode='alc', alcOboDb=3, alcRangeDb=20)
+operating('weak-carrier-makes-no-products', F + '; the second carrier has -12 dB C/N', [hand, round(K_DB + 2 + 70 - 12, 4)])
+assert cases[-1]['expect']['carrierToIm3Db'] is None
 operating('noise-only', F, [])
 
 # KLSAT-2 on the beam axis of its antenna, 6 dBi less 1 dB of line loss, 1 W, 500 K.
@@ -110,15 +115,15 @@ def view(name, source, lon, craft, fov=10.5):
     off = math.degrees(math.acos(max(-1, min(1, -sum(a * b for a, b in zip(d, at)) / rng / RELAY_KM))))
     along = max(0, min(1, -sum(a * b for a, b in zip(at, d)) / rng ** 2))
     behind = math.hypot(*(a + along * b for a, b in zip(at, d))) < 6378.137
-    case(name, source, dict(op='view', lonDeg=lon, fieldOfViewDeg=fov, craftKm=craft), dict(rangeKm=rng, offNadirDeg=off, behindEarth=behind, inView=not behind and off <= fov))
+    case(name, source, dict(op='view', lonDeg=lon, maxOffNadirDeg=fov, craftKm=craft), dict(rangeKm=rng, offNadirDeg=off, behindEarth=behind, inView=not behind and off <= fov))
 R = 6928.0
 view('view-below', 'by hand: 42164 - 6928 km, straight down', 0, [R, 0, 0])
 view('view-far-side', 'by hand: Earth is between the two', 0, [-R, 0, 0])
 view('view-over-the-pole', 'by hand: atan(6928 / 42164) = 9.33 degrees', 0, [0, 0, R])
-view('view-narrow-field', 'as before, outside a field of 8.7 degrees', 0, [0, 0, R], 8.7)
+view('view-narrow-field', 'as before, over a limit of 8.7 degrees', 0, [0, 0, R], 8.7)
 view('view-just-past-the-limb', F, 0, [round(R * math.cos(math.radians(106)), 3), round(R * math.sin(math.radians(106)), 3), 0])
 view('view-behind-the-limb', F, 0, [round(R * math.cos(math.radians(110)), 3), round(R * math.sin(math.radians(110)), 3), 0])
-view('view-high-craft', 'outside the field although nothing is in the way', 90, [20_000, 0, 0])
+view('view-high-craft', 'over the limit although nothing is in the way', 90, [20_000, 0, 0])
 
 doc = dict(about='Repeaters, see REPEATER.md. Written by conformance/repeater_reference.py. Levels are dBW, null is "no such noise".',
            tolerance=dict(db=0.02, km=0.5, deg=0.01), cases=cases)
