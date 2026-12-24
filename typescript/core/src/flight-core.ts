@@ -16,7 +16,7 @@ import type {
   NetPosProvider, RadioSpec, SensorsProvider, VehicleModel,
 } from './providers.ts';
 import { Recorder } from './recorder.ts';
-import { DEFAULT_POWER, LinkMode, record, scheduleFromJson, SunModel } from './schedule.ts';
+import { DEFAULT_POWER, GroundTrack, LinkMode, record, scheduleFromJson, SunModel } from './schedule.ts';
 import type { EventKind, LinkModeName, OrbitPosition, PowerSpec, Schedule } from './schedule.ts';
 import type { KeyValueStore } from './store.ts';
 
@@ -125,6 +125,10 @@ interface ChunkTransfer { commandId: number; imageId: number; data: Uint8Array; 
 interface Final { stage: number; payload: Uint8Array }
 /** [commandId] is null for a capture that the schedule asked for. */
 interface PendingCapture { commandId: number | null; startMono: number }
+
+const STATE_FORMAT = 'klsat.flight/1';
+/** A saved [FlightCore], safe to write as JSON. Times are relative to the moment it was saved. */
+export type FlightState = ReturnType<FlightCore['save']>;
 
 const NO_BYTES = new Uint8Array(0);
 const f32 = (v: number | null | undefined): number => (v == null ? NaN : Math.fround(v));
@@ -251,10 +255,7 @@ export class FlightCore {
 
     this.bootCount = ((this.storedInt(KEY.BOOT) ?? 0) + 1) & 0xffff;
     this.store(KEY.BOOT, String(this.bootCount));
-    for (const line of host.store.getString(KEY.COMMANDS)?.split('\n') ?? []) {
-      const m = /^(\d+):(\d+):([0-9a-f]*)$/.exec(line), payload = m && hexOrNull(m[3]);
-      if (m && payload) this.commandLog.set(Number(m[1]), { stage: Number(m[2]), payload });
-    }
+    this.readCommands(host.store.getString(KEY.COMMANDS) ?? '');
     this.engineeringIntervalS = clamp(this.storedInt(KEY.ENG_INTERVAL) ?? ENG_INTERVAL_DEFAULT_S, 0, ENG_INTERVAL_MAX_S);
     if (host.store.getString(KEY.POWER_SAVE) === '1') this.mode = Mode.POWER_SAVE;
     this.gpsReceiverEnabled = host.store.getString(KEY.GPS_RECEIVER) !== '0';
@@ -386,6 +387,87 @@ export class FlightCore {
   missionUtcMs(): number {
     const s = this.schedule;
     return s ? s.startUtcMs + Math.trunc((this.clock.monoMs() - this.t0Mono) * s.rate) : this.clock.utcMs();
+  }
+
+  // ---------------- save and restore ----------------
+
+  /**
+   * The state to go on from later in a new core, with [restore]. Nothing changes here.
+   *
+   * What belongs to a connection is left out: pictures on their way, the space link and an unread contact instruction. So
+   * are a capture that is running and readings of real hardware. Pictures, link keys and the numbers of the space link stay
+   * in the stores of the host: encryption numbers must never go back, not even when the run does.
+   */
+  save() {
+    const now = this.clock.monoMs(), since = (t: number): number => t - now;
+    const {
+      bootCount, passId, mode, modeReason, engineeringIntervalS, contact, sun, linkMode, missionId, missionS, eventIdx, expired, attPeriodMs, simStateLinkUp,
+      gpsReceiverEnabled, gpsRealCoordinates, power, socWh, genW, loadW, batteryLow, playbackAck, schedule: s,
+    } = this;
+    return {
+      format: STATE_FORMAT, craft: this.config.craft?.id ?? null, utcMs: this.clock.utcMs(),
+      plain: {
+        bootCount, passId, mode, modeReason, engineeringIntervalS, contact, sun, linkMode, missionId, missionS, eventIdx, expired, attPeriodMs, simStateLinkUp,
+        gpsReceiverEnabled, gpsRealCoordinates, power, socWh, genW, loadW, batteryLow, playbackAck,
+        captureState: this.captureState === Capture.RUNNING ? Capture.FAILED : this.captureState,
+      },
+      times: {
+        t0Mono: since(this.t0Mono), nextHk: since(this.nextHk), nextAtt: since(this.nextAtt), nextSimState: since(this.nextSimState),
+        lastTick: this.lastTick === null ? null : since(this.lastTick), nextGps: this.nextGps === null ? null : since(this.nextGps),
+        lastCommandMono: this.lastCommandMono === null ? null : since(this.lastCommandMono),
+      },
+      schedule: s && { ...s, track: s.track && { stepS: s.track.stepS, samples: s.track.samples } },
+      policies: [...this.basePolicy],
+      overrides: [...this.overrides].map(([channel, o]) => ({ channel, value: o.value, until: since(o.until) })),
+      commands: this.commandLines(), sequence: this.sequence.save(), recorder: this.recorder.save(),
+      transaction: this.storedInt(KEY.TRANSACTION) ?? 0,
+    };
+  }
+
+  /**
+   * Go on from [state], saved by a core with the same configuration. For a new core, before its first connection and tick.
+   * Restore the vehicle model first. The mission goes on where it was; the time between does not count. Without a schedule
+   * mission time is the real clock, so there the craft moves to the present.
+   */
+  restore(state: FlightState): void {
+    if (this.lastTick !== null || this.linkConnected) throw new Error('only a new flight core can take a saved state');
+    if (state.format !== STATE_FORMAT) throw new Error(`unknown saved state ${state.format}`);
+    const craft = this.config.craft?.id ?? null;
+    if (state.craft !== craft) throw new Error(`the saved craft is ${state.craft ?? 'none'}, not ${craft ?? 'none'}`);
+    const now = this.clock.monoMs(), at = (t: number | null): number | null => (t === null ? null : t + now);
+    const { t0Mono, nextHk, nextAtt, nextSimState, lastTick, nextGps, lastCommandMono } = state.times, s = state.schedule;
+    Object.assign(this, state.plain, {
+      t0Mono: t0Mono + now, nextHk: nextHk + now, nextAtt: nextAtt + now, nextSimState: nextSimState + now,
+      lastTick: at(lastTick), nextGps: at(nextGps), lastCommandMono: at(lastCommandMono),
+    });
+    this.schedule = s && { ...s, track: s.track && GroundTrack.fromJson(s.track) };
+    state.policies.forEach((p, i) => { this.basePolicy[i] = p; });
+    this.overrides.clear();
+    for (const o of state.overrides) this.overrides.set(o.channel, { value: o.value, until: o.until + now });
+    this.commandLog.clear();
+    this.readCommands(state.commands);
+    this.sequence.restore(state.sequence);
+    this.recorder.restore(state.recorder);
+
+    this.store(KEY.BOOT, String(this.bootCount));
+    this.store(KEY.COMMANDS, state.commands);
+    this.store(KEY.ENG_INTERVAL, String(this.engineeringIntervalS));
+    this.store(KEY.POWER_SAVE, this.mode === Mode.POWER_SAVE ? '1' : '0');
+    this.store(KEY.GPS_RECEIVER, this.gpsReceiverEnabled ? '1' : '0');
+    this.store(KEY.GPS_REAL, this.gpsRealCoordinates ? '1' : '0');
+    // Like the numbers of the link, this one never goes back.
+    if (state.transaction > (this.storedInt(KEY.TRANSACTION) ?? 0)) this.store(KEY.TRANSACTION, String(state.transaction));
+
+    const utcMs = this.clock.utcMs();
+    if (!s && lastTick !== null && utcMs !== state.utcMs) this.vehicle?.moveTo(utcMs + lastTick);
+  }
+
+  private commandLines(): string { return [...this.commandLog].map(([k, f]) => `${k}:${f.stage}:${toHex(f.payload)}`).join('\n'); }
+  private readCommands(lines: string): void {
+    for (const line of lines.split('\n')) {
+      const m = /^(\d+):(\d+):([0-9a-f]*)$/.exec(line), payload = m && hexOrNull(m[3]);
+      if (m && payload) this.commandLog.set(Number(m[1]), { stage: Number(m[2]), payload });
+    }
   }
 
   // ---------------- input ----------------
@@ -838,7 +920,7 @@ export class FlightCore {
       if (this.commandLog.size <= CMD_HISTORY) break;
       this.commandLog.delete(old);
     }
-    this.store(KEY.COMMANDS, [...this.commandLog].map(([k, f]) => `${k}:${f.stage}:${toHex(f.payload)}`).join('\n'));
+    this.store(KEY.COMMANDS, this.commandLines());
   }
 
   private handleCommand(c: Command): void {

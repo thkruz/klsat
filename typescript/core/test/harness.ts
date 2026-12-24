@@ -28,7 +28,7 @@ export type Of<K extends Packet['kind']> = Extract<Packet, { kind: K }>;
 
 /** A flight core with a clock that moves only in [step], and all that it sends as plain packets. */
 export class Rig {
-  readonly clock = new FakeClock();
+  readonly clock: FakeClock;
   texts: string[] = [];
   packets: Decoded[] = [];
   readonly logs: string[] = [];
@@ -37,12 +37,13 @@ export class Rig {
   readonly camera: FakeCamera;
   readonly core: FlightCore;
   private nextId = 1;
-  constructor(config: Partial<FlightConfig> = {}, host: Partial<FlightHost> & { store?: MemoryStore; images?: MemoryImageStore; camera?: FakeCamera } = {}) {
+  constructor(config: Partial<FlightConfig> = {}, host: Partial<FlightHost> & { clock?: FakeClock; store?: MemoryStore; images?: MemoryImageStore } = {}) {
+    this.clock = host.clock ?? new FakeClock();
     this.store = host.store ?? new MemoryStore();
     this.images = host.images ?? new MemoryImageStore();
-    this.camera = host.camera ?? new FakeCamera();
+    this.camera = new FakeCamera();
     this.core = new FlightCore(config, {
-      clock: this.clock, log: (t) => this.logs.push(t), ...host, store: this.store, images: this.images, camera: this.camera,
+      log: (t) => this.logs.push(t), camera: this.camera, ...host, clock: this.clock, store: this.store, images: this.images,
       sink: { sendText: (t) => { this.texts.push(t); }, sendBinary: (b) => { this.packets.push(decodePacket(b)); } },
     });
   }
