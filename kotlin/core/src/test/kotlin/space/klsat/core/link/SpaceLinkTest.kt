@@ -29,7 +29,7 @@ class SpaceLinkTest {
     fun helloOffersTheLinkAndPairedTurnsItOn() {
         val r = LinkRig()
         r.core.linkOpened(this); r.core.sendHello(); r.step(1500)
-        assertTrue(""""link":{"version":1,"scid":161}""" in r.texts.first { "hello" in it })
+        assertTrue(""""link":{"version":1,"scid":161,"listensAlways":true}""" in r.texts.first { "hello" in it })
         assertTrue(r.plain.isNotEmpty() && r.ground.frames.isEmpty(), "plain packets until the ground has answered")
         val before = r.plain.size
         r.core.onText("""{"type":"paired","missionId":"m-1","link":1}"""); r.step(2000)
@@ -350,7 +350,6 @@ class SpaceLinkTest {
         r.core.onText(scheduleJson(events = """{"tS":10,"kind":"LOS"},{"tS":40,"kind":"AOS"}""")); r.step(11_000)
         val before = r.ground.frames.size; r.step(20_000)
         assertEquals(before, r.ground.frames.size)
-        assertEquals(null, secured(r, pdu(0x31)), "a procedure is not carried out when its reply cannot be sent")
         r.step(12_000)
         assertTrue(r.ground.frames.size > before)
         val recorded = r.ground.packets.indices.filter { recordedOne(r.ground.packets[it].packet) }

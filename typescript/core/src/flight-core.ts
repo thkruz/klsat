@@ -78,6 +78,9 @@ export interface Capabilities {
 }
 
 /** Static description of the platform the core runs on. Sources: 1 physical, 2 simulated. */
+/** Assumed: time enough for the answers, and for the ground's next command. */
+export const UPLINK_WINDOW_S = 60;
+
 export interface FlightConfig {
   /** "sim" or "phone" (sent in hello). */
   target: string;
@@ -100,6 +103,11 @@ export interface FlightConfig {
   device?: { manufacturer: string; model: string };
   /** Transfer frames, coding, COP-1 and link security towards a ground that wants them; left out: plain packets only. */
   link?: SpaceLinkConfig;
+  /**
+   * How long an authenticated frame received out of contact keeps the transmitter on, in seconds of craft time.
+   * Left out, [UPLINK_WINDOW_S].
+   */
+  uplinkWindowS?: number;
 }
 const DEFAULTS: FlightConfig = {
   target: 'sim', build: '0.1.0', capabilities: {}, batteryDefaultPolicy: Policy.SIMULATED, attitudeSource: 2, sensorsSource: 2, gpsSource: 1,
@@ -183,6 +191,9 @@ export class FlightCore {
   private safeOnly = false;
   /** The recorder waits for a security association, and the log says so. */
   private playbackHeld = false;
+
+  /** An authenticated frame holds the transmitter on until this monotonic time. */
+  private uplinkUntil: number | null = null;
 
   private instruction: ContactInstruction | null = null;
   private linkToken: unknown = null;
@@ -329,7 +340,7 @@ export class FlightCore {
     this.linkWithheld = this.spaceLink.withheld();
     if (this.linkWithheld !== before) this.log(`space link: ${this.linkWithheld ? `not offered, ${this.linkWithheld}` : 'offered again'}`);
     if (this.linkWithheld) return {};
-    return { link: { version: SPACE_LINK_VERSION, scid: link.scid }, files: { version: FILES_VERSION, entity: link.scid } };
+    return { link: { version: SPACE_LINK_VERSION, scid: link.scid, listensAlways: true }, files: { version: FILES_VERSION, entity: link.scid } };
   }
 
   /** hello control message for this platform. */
@@ -415,6 +426,7 @@ export class FlightCore {
         t0Mono: since(this.t0Mono), nextHk: since(this.nextHk), nextAtt: since(this.nextAtt), nextSimState: since(this.nextSimState),
         lastTick: this.lastTick === null ? null : since(this.lastTick), nextGps: this.nextGps === null ? null : since(this.nextGps),
         lastCommandMono: this.lastCommandMono === null ? null : since(this.lastCommandMono),
+        uplinkUntil: this.uplinkUntil === null ? null : since(this.uplinkUntil),
       },
       schedule: s && { ...s, track: s.track && { stepS: s.track.stepS, samples: s.track.samples } },
       policies: [...this.basePolicy],
@@ -439,6 +451,7 @@ export class FlightCore {
     Object.assign(this, state.plain, {
       t0Mono: t0Mono + now, nextHk: nextHk + now, nextAtt: nextAtt + now, nextSimState: nextSimState + now,
       lastTick: at(lastTick), nextGps: at(nextGps), lastCommandMono: at(lastCommandMono),
+      uplinkUntil: at(state.times.uplinkUntil ?? null), // left out by an older save
     });
     this.schedule = s && { ...s, track: s.track && GroundTrack.fromJson(s.track) };
     state.policies.forEach((p, i) => { this.basePolicy[i] = p; });
@@ -532,7 +545,8 @@ export class FlightCore {
       try { this.handleCommand(plain); } finally { this.answerPlain = false; }
       return;
     }
-    const up = link.receive(bytes, this.linkUp);
+    const up = link.receive(bytes);
+    if (up.authenticated) this.heard();
     for (const raw of up.packets) {
       const p = this.decoded(raw);
       this.safeOnly = up.safeOnly;
@@ -542,6 +556,16 @@ export class FlightCore {
       } finally { this.safeOnly = false; }
     }
     for (const pdu of up.securityReplies) this.send({ kind: 'linkSecurityReply', utcMs: this.clock.utcMs(), playback: false, pdu });
+  }
+
+  /** An authenticated frame arrived. Out of contact the transmitter comes on for it, before anything it holds is done. */
+  private heard(): void {
+    if (this.linkMode !== 'MISSION' || this.contact === Contact.AOS) return;
+    const now = this.clock.monoMs(), was = this.linkUp;
+    this.uplinkUntil = now + (this.config.uplinkWindowS ?? UPLINK_WINDOW_S) * 1000;
+    this.frames?.transmitter(true);
+    // The ground learns that the transmitter is on before it gets the answers.
+    if (!was) { this.simStateLinkUp = true; this.sendSimState(now); }
   }
 
   /** The simulator's way out when one side lost its keys or numbers. It is no transmission and works out of contact. */
@@ -566,6 +590,7 @@ export class FlightCore {
     if (this.lastTick === null) this.lastTick = this.nextHk = this.nextAtt = this.nextGps = now;
     this.advanceModel(now);
     this.lastTick = now;
+    if (this.uplinkUntil !== null && now >= this.uplinkUntil) this.uplinkUntil = null;
     this.frames?.transmitter(this.linkUp);
     if (now >= this.nextSimState || this.linkUp !== this.simStateLinkUp) { this.simStateLinkUp = this.linkUp; this.sendSimState(now); }
     this.updateGps();
@@ -653,9 +678,10 @@ export class FlightCore {
 
   /**
    * True when the craft may sleep apart from the contact: power save mode and a schedule in MISSION link mode that has
-   * not expired. In ENGINEERING link mode or without a schedule there is no contact to wait for.
+   * not expired. In ENGINEERING link mode or without a schedule there is no contact to wait for. Not while an
+   * authenticated frame holds the transmitter on.
    */
-  get sleepAllowed(): boolean { return this.mode === Mode.POWER_SAVE && this.schedule !== null && this.linkMode === 'MISSION' && !this.expired; }
+  get sleepAllowed(): boolean { return this.mode === Mode.POWER_SAVE && this.schedule !== null && this.linkMode === 'MISSION' && !this.expired && this.uplinkUntil === null; }
 
   /** Milliseconds (real time) from [now] to the next AOS event not yet applied, 0 if due, null if none. */
   msToNextAos(now: number): number | null {
@@ -680,7 +706,9 @@ export class FlightCore {
 
   // ---------------- link and model ----------------
 
-  private get linkUp(): boolean { return this.linkMode === 'ENGINEERING' || this.contact === Contact.AOS; }
+  private get linkUp(): boolean {
+    return this.linkMode === 'ENGINEERING' || this.contact === Contact.AOS || (this.framesOn && this.uplinkUntil !== null);
+  }
 
   private applySchedule(s: Schedule): void {
     const now = this.clock.monoMs();
@@ -932,7 +960,8 @@ export class FlightCore {
     // Inside the link there is only the spacecraft, and it does not know the simulator's commands.
     if (!this.knows(op) || (this.framesOn && !this.answerPlain && SIMULATOR_OPCODES.includes(op))) return this.reject(id, Reason.UNKNOWN_OPCODE);
     if (!SIMULATOR_OPCODES.includes(op)) {
-      if (this.linkMode === 'MISSION' && this.contact !== Contact.AOS && !this.expired) return this.reject(id, Reason.NO_CONTACT);
+      // With frames in use a command comes in an authenticated frame, and needs no contact.
+      if (!this.framesOn && this.linkMode === 'MISSION' && this.contact !== Contact.AOS && !this.expired) return this.reject(id, Reason.NO_CONTACT);
       if (this.expired && op !== Opcode.PING) return this.reject(id, Reason.ENVIRONMENT_UNKNOWN);
     }
     const refused = this.execute(id, op, c.args);

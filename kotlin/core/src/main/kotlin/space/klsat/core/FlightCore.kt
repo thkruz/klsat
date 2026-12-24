@@ -11,6 +11,9 @@ import space.klsat.core.link.SpaceLinkConfig
 import space.klsat.core.link.SpaceLinkUse
 import space.klsat.core.link.security.KeyFile
 
+/** Assumed: time enough for the answers, and for the ground's next command. */
+const val UPLINK_WINDOW_S = 60
+
 /** Static description of the platform the core runs on. */
 data class FlightConfig(
     /** "sim" or "phone" (sent in hello). */
@@ -35,6 +38,8 @@ data class FlightConfig(
     val craftId: String? = null, val craftName: String? = null,
     /** Null leaves every mode change to the ground. */
     val lowBattery: LowBatteryRule? = null,
+    /** How long an authenticated frame received out of contact keeps the transmitter on, in seconds of craft time. */
+    val uplinkWindowS: Int = UPLINK_WINDOW_S,
     val hasLight: Boolean = false, val hasPressure: Boolean = false, val hasProximity: Boolean = false,
     val hasAccel: Boolean = false, val hasGyro: Boolean = false, val hasMag: Boolean = false,
     val hasGps: Boolean = false,
@@ -186,6 +191,8 @@ class FlightCore(
     var passId = 0; private set
     /** When the last command was accepted, or null. */
     var lastCommandMono: Long? = null; private set
+    /** An authenticated frame holds the transmitter on until this monotonic time. */
+    private var uplinkUntil: Long? = null
 
     /** The link layer reports its connection here; [token] identifies the socket, so a late close of an old one is ignored. */
     @Synchronized fun linkOpened(token: Any) { linkToken = token; linkCount++; transfers.clear(); stopFrames() }
@@ -280,7 +287,7 @@ class FlightCore(
         linkWithheld = spaceLink?.withheld()
         if (linkWithheld != before) log("space link: " + (linkWithheld?.let { "not offered, $it" } ?: "offered again"))
         return if (linkWithheld != null) emptyMap() else mapOf(
-            "link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to link.scid),
+            "link" to linkedMapOf("version" to SpaceLinkConfig.VERSION, "scid" to link.scid, "listensAlways" to true),
             "files" to linkedMapOf("version" to FILES_VERSION, "entity" to link.scid),
         )
     }
@@ -380,7 +387,8 @@ class FlightCore(
             try { handleCommand(plain) } finally { answerPlain = false }
             return
         }
-        val up = link.receive(bytes, linkUp())
+        val up = link.receive(bytes)
+        if (up.authenticated) heard()
         for (raw in up.packets) {
             val c = try { PacketCodec.decode(raw).packet } catch (e: PacketException) { log("rejected packet: ${e.message}"); continue }
             safeOnly = up.safeOnly
@@ -390,6 +398,17 @@ class FlightCore(
             } finally { safeOnly = false }
         }
         for (pdu in up.securityReplies) sendPacket(Packet.SecurityReply(clock.utcMs(), false, pdu))
+    }
+
+    /** An authenticated frame arrived. Out of contact the transmitter comes on for it, before anything it holds is done. */
+    private fun heard() {
+        if (linkMode != LinkMode.MISSION || contact == 1) return
+        val now = clock.monoMs()
+        val was = linkUp()
+        uplinkUntil = now + config.uplinkWindowS * 1000L
+        frames?.transmitter(true)
+        // The ground learns that the transmitter is on before it gets the answers.
+        if (!was) { simStateLinkUp = true; sendSimState(now) }
     }
 
     /** The simulator's way out when one side lost its keys or numbers. It is no transmission and works out of contact. */
@@ -414,6 +433,7 @@ class FlightCore(
         if (lastTick < 0) { lastTick = now; nextHk = now; nextAtt = now; nextGps = now }
         advanceModel(now)
         lastTick = now
+        if (uplinkUntil?.let { now >= it } == true) uplinkUntil = null
         frames?.transmitter(linkUp())
         if (now >= nextSimState || linkUp() != simStateLinkUp) { simStateLinkUp = linkUp(); sendSimState(now) }
         updateGps()
@@ -523,9 +543,12 @@ class FlightCore(
      */
     fun canSleep(): Boolean = synchronized(this) { sleepAllowed() && contact == 0 }
 
-    /** [canSleep] without the contact condition: a released or unanswered contact may be slept through. */
+    /**
+     * [canSleep] without the contact condition: a released or unanswered contact may be slept through. Not while an
+     * authenticated frame holds the transmitter on.
+     */
     @Synchronized fun sleepAllowed(): Boolean =
-        mode == MODE_POWER_SAVE && schedule != null && linkMode == LinkMode.MISSION && !expired
+        mode == MODE_POWER_SAVE && schedule != null && linkMode == LinkMode.MISSION && !expired && uplinkUntil == null
 
     /** Milliseconds (real time) from [nowMonoMs] to the next AOS event not yet applied, 0 if due, null if none. */
     @Synchronized fun msToNextAos(nowMonoMs: Long): Long? {
@@ -553,7 +576,7 @@ class FlightCore(
 
     // ---------------- link and model ----------------
 
-    private fun linkUp() = linkMode == LinkMode.ENGINEERING || contact == 1
+    private fun linkUp() = linkMode == LinkMode.ENGINEERING || contact == 1 || (framesOn && uplinkUntil != null)
 
     private fun applySchedule(s: Schedule) {
         val now = clock.monoMs()
@@ -816,7 +839,8 @@ class FlightCore(
         // Inside the link there is only the spacecraft, and it does not know the simulator's commands.
         if (!known || (framesOn && !answerPlain && op in SIMULATOR_OPCODES)) return reject(id, Reason.UNKNOWN_OPCODE)
         if (op <= 5 || op == Opcode.SET_POINTING || op == Opcode.SET_EQUIPMENT) {
-            if (linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
+            // With frames in use a command comes in an authenticated frame, and needs no contact.
+            if (!framesOn && linkMode == LinkMode.MISSION && contact != 1 && !expired) return reject(id, Reason.NO_CONTACT)
             if (expired && op != Opcode.PING) return reject(id, Reason.ENVIRONMENT_UNKNOWN)
         }
         val a = ByteBuffer.wrap(c.args).order(ByteOrder.BIG_ENDIAN)

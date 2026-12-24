@@ -7,6 +7,7 @@ KLSAT has more than one port. Every port must pass every case here, so that they
 | File | What it holds | How exact |
 |---|---|---|
 | `flight/commands.json` | Commands and the replies to them | Exact |
+| `flight/uplink.json` | Framed uplink out of contact | Exact |
 | `flight/schedule.json` | Schedules, modeled power, position | Exact; numbers within `tolerance` |
 | `flight/battery.json` | Low battery limits and policies | Exact; numbers within `tolerance` |
 | `craft/environment.json` | Orbit, Earth, Sun, shadow, magnetic field | Within the tolerance of each group |
@@ -55,6 +56,24 @@ The clock starts at monotonic time 1,000,000 ms and UTC 1797638400000 ms, and th
 | `count` | Packets of a kind: a number, or the lowest and highest |
 | `playbackFirst` | The first recorded housekeeping packet |
 | `housekeeping`, `gps`, `craftStatus` | Some fields of the last such packet, named as in `protocol/fixtures.json`. `null` is a NaN. |
+
+## Uplink cases
+
+`flight/uplink.json` runs the flight core alone with the space link and the test keys (every octet of a key is its ID), and
+a ground of the port's tests that builds and reads frames. The connection begins with `paired` taking the link. `link: false`
+gives a craft without it. Clock and ticks are as in the flight cases, and every action that sends is followed by one tick.
+
+| Action | Meaning |
+|---|---|
+| `schedule` | A schedule message arrives |
+| `runMs` | Time passes |
+| `command` | A plain command packet, as in the flight cases |
+| `frame` | A command in a Type-AD frame; with `forged`, under a wrong key |
+| `procedure` | A link security PDU in hex, in a frame |
+| `unlock` | The COP-1 control command Unlock |
+| `replay` | The last `frame` again, octet for octet |
+
+`expect` holds `replies` as above, `procedureReplies` (the PDUs in hex) and `downlink`: whether any frame came down.
 
 ## Craft cases
 

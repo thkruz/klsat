@@ -5,7 +5,7 @@ import { decodeCltu, encodeCadu } from './coding.ts';
 import { decodeControl, encodeClcw, Farm1 } from './farm1.ts';
 import { MAC_BYTES } from './security/crypto.ts';
 import { KeyFile } from './security/keys.ts';
-import { LinkSecurity, TC_SECURITY_HEADER, TM_SECURITY_HEADER } from './security/link-security.ts';
+import { LinkSecurity, TC_SECURITY_HEADER, TM_SECURITY_HEADER, type TcResult } from './security/link-security.ts';
 import { TRAINING_KEYS } from './security/training-keys.ts';
 import { decodeTcFrame, TcReassembler, TcRejected } from './tc-frame.ts';
 import type { TcFrame } from './tc-frame.ts';
@@ -45,8 +45,10 @@ export interface Uplinked {
   safeOnly: boolean;
   /** The packets came on VC 1, past COP-1. */
   expedited: boolean;
+  /** Link security accepted the frame, whatever it held. */
+  authenticated: boolean;
 }
-const NOTHING: Uplinked = { packets: [], securityReplies: [], safeOnly: false, expedited: false };
+const NOTHING: Uplinked = { packets: [], securityReplies: [], safeOnly: false, expedited: false, authenticated: false };
 
 /** Downlink virtual channels. */
 export const Vc = { LIVE: 0, PLAYBACK: 1, IMAGES: 2, IDLE: IDLE_VC } as const;
@@ -297,8 +299,7 @@ export class SpaceLink {
 
   // ---------------- uplink ----------------
 
-  /** [inContact] false: security procedures are not carried out, because their replies could not be sent. */
-  receive(cltu: Uint8Array, inContact: boolean): Uplinked {
+  receive(cltu: Uint8Array): Uplinked {
     const decoded = decodeCltu(cltu);
     if (!decoded) return this.ignored('no CLTU');
     let frame: TcFrame;
@@ -310,7 +311,7 @@ export class SpaceLink {
     }
     if (!this.passes(frame)) return NOTHING;
     // FARM-1 comes first (232.0 6.5.1): a forged frame can move it, but its data stops here.
-    const { flags, mapId } = frame.segment!;
+    const { mapId } = frame.segment!;
     const checked = this.security.processTc(frame.octets);
     if (checked.status !== 'ok') {
       // A frame in sequence is lost for good, so what it was a part of cannot be completed.
@@ -318,13 +319,18 @@ export class SpaceLink {
       return this.ignored(`TC frame refused by link security: ${checked.status}, SPI ${checked.spi}`);
     }
     if (frame.vcid === COMMANDS) this.saveFarm();
+    return { ...this.deliver(frame, checked), authenticated: true };
+  }
+
+  /** The data of a frame that link security accepted. */
+  private deliver(frame: TcFrame, checked: TcResult): Uplinked {
+    const { flags, mapId } = frame.segment!;
     const unit = this.segments.accept(frame.vcid, mapId, flags, checked.data!);
     if (!unit) return NOTHING;
     if (!checked.stored) this.host.log('the number of a TC frame could not be stored: only SAFE is carried out');
-    if (mapId === COMMAND_MAP) return { packets: split(unit), securityReplies: [], safeOnly: !checked.stored, expedited: frame.vcid === EXPEDITED };
+    if (mapId === COMMAND_MAP) return { ...NOTHING, packets: split(unit), safeOnly: !checked.stored, expedited: frame.vcid === EXPEDITED };
     if (!checked.stored) { this.security.refused(checked); return NOTHING; }
     if (frame.vcid !== COMMANDS || mapId !== SECURITY_MAP) return this.ignored(`nothing listens on VC ${frame.vcid} MAP ${mapId}`);
-    if (!inContact) return this.ignored('security procedure out of contact');
     // Each PDU is the data of one space packet on this MAP (355.1 section 4.2.1.1).
     const securityReplies = split(unit).flatMap((packet) => {
       const pdu = securityPdu(packet);
