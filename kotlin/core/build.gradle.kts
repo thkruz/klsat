@@ -24,7 +24,7 @@ val checkNoAndroid by tasks.registering {
     inputs.files(sources)
     doLast {
         val bad = sources.files.filter { f -> f.readLines().any { Regex("""^\s*import\s+androidx?\.""").containsMatchIn(it) } }
-        if (bad.isNotEmpty()) throw GradleException("Android imports in flight/core: " + bad.joinToString { it.name })
+        if (bad.isNotEmpty()) throw GradleException("Android imports in kotlin/core: " + bad.joinToString { it.name })
     }
 }
 tasks.named("compileKotlin") { dependsOn(checkNoAndroid) }
