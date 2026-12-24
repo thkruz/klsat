@@ -121,7 +121,8 @@ private class FlightRun(private val case: Map<*, *>) {
                 else for ((k, w) in want) if (k in got) same("$what.$k", w, got[k]) else wrong.add("$what has no $k")
             is List<*> -> if (got !is List<*> || got.size != want.size) wrong.add("$what: expected $want, got $got")
                 else want.forEachIndexed { i, w -> same("$what[$i]", w, got[i]) }
-            is Double -> if (got !is Number || !(abs(want - got.toDouble()) <= maxOf(tolerance, 1e-7 * abs(want)))) wrong.add("$what: expected $want, got $got")
+            // Only measurements have a tolerance. Counts, codes, IDs and checksums are whole numbers and must be equal.
+            is Double -> if (got !is Number || !(abs(want - got.toDouble()) <= if (got is Float || got is Double) maxOf(tolerance, 1e-7 * abs(want)) else 0.0)) wrong.add("$what: expected $want, got $got")
             null -> if (got != null && !(got is Float && got.isNaN())) wrong.add("$what: expected no value, got $got")
             else -> if (want != got) wrong.add("$what: expected $want, got $got")
         }

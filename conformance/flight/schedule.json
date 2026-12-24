@@ -64,7 +64,7 @@
     {"command":{"id":5,"op":6,"args":"0441100000000a"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}},
     {"runMs":5000,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"simulated":81.53256704980843}}}}}
   ]},
-  {"name":"ping-after-expiry","source":"own code. The protocol says both that PING is always allowed and that operator commands are rejected with reason 8 then.", "steps": [
+  {"name":"ping-after-expiry","source":"PROTOCOL.md, Schedule: PING is the exception after validForS", "steps": [
     {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":100,"validForS":100,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
     {"runMs":2100},
     {"command":{"id":1,"op":1,"args":""},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}}
