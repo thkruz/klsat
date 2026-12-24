@@ -8,6 +8,7 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 | `kotlin/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
 | `kotlin/sim` | The flight core as a desktop program |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
+| `conformance` | [Test cases](conformance/README.md) that every port of KLSAT must pass |
 
 The Android app that runs the same core on a phone is a separate, private project.
 

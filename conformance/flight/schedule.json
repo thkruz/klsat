@@ -1,0 +1,89 @@
+{
+ "about": "What the craft does by its schedule. Format: ../README.md",
+ "cases": [
+  {"name":"before-any-schedule","source":"PROTOCOL.md, Readings: no schedule loaded", "steps": [
+    {"runMs":1100,"expect":{"housekeeping":{"missionElapsedS":0,"contact":1,"sun":2,"linkMode":0,"channels":{"SUN_ILLUM":{"effective":128000}}}}}
+  ]},
+  {"name":"rates","source":"PROTOCOL.md, Space packet: rates", "steps": [
+    {"runMs":10000,"expect":{"count":{"housekeeping":10,"attitude":[49,51],"gps":2}}}
+  ]},
+  {"name":"mission-time","source":"PROTOCOL.md, Schedule: rate", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":60,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}},"expect":{"texts":["schedule_ack"]}},
+    {"runMs":10100,"expect":{"housekeeping":{"missionElapsedS":606,"linkMode":1}}}
+  ]},
+  {"name":"charge-in-sunlight-and-shadow","source":"PROTOCOL.md, Schedule: modeled power","tolerance":0.001, "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":60,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[{"tS":606,"kind":"ECLIPSE_ENTER"},{"tS":2406,"kind":"ECLIPSE_EXIT"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":9100,"expect":{"housekeeping":{"sun":2,"channels":{"BATT_SOC":{"simulated":82.78927203065135},"EPS_GEN":{"effective":2.4},"EPS_LOAD":{"effective":0.8}}}}},
+    {"runMs":30000,"expect":{"housekeeping":{"sun":0,"missionElapsedS":2346,"channels":{"BATT_SOC":{"simulated":78.65134099616859},"EPS_GEN":{"effective":0},"SUN_ILLUM":{"effective":0}}}}},
+    {"runMs":2000,"expect":{"housekeeping":{"sun":2,"missionElapsedS":2466,"channels":{"BATT_SOC":{"simulated":78.80459770114942},"EPS_GEN":{"effective":2.4},"SUN_ILLUM":{"effective":128000}}}}}
+  ]},
+  {"name":"nominal-load","source":"PROTOCOL.md, Schedule: modeled power", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":100,"validForS":5400,"initial":{"contact":true,"sun":0},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"runMs":10100,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"simulated":74.84035759897829},"EPS_LOAD":{"effective":1.6}}}}}
+  ]},
+  {"name":"charge-stops-at-full-and-empty","source":"PROTOCOL.md, Schedule: clamped to 0..100 %", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":600,"validForS":90000,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":99}}},
+    {"runMs":10100,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"simulated":100}}}}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":600,"validForS":90000,"initial":{"contact":true,"sun":0},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":1}}},
+    {"runMs":10000,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"simulated":0}}}}}
+  ]},
+  {"name":"penumbra-counts-as-sunlit","source":"PROTOCOL.md, Schedule: penumbra; Sun sensor channel", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[{"tS":2,"kind":"PENUMBRA_ENTER"},{"tS":4,"kind":"ECLIPSE_ENTER"},{"tS":6,"kind":"PENUMBRA_ENTER"},{"tS":8,"kind":"PENUMBRA_EXIT"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":3100,"expect":{"housekeeping":{"sun":1,"channels":{"EPS_GEN":{"effective":2.4},"SUN_ILLUM":{"effective":128000}}}}},
+    {"runMs":2000,"expect":{"housekeeping":{"sun":0,"channels":{"EPS_GEN":{"effective":0},"SUN_ILLUM":{"effective":0}}}}},
+    {"runMs":2000,"expect":{"housekeeping":{"sun":1,"channels":{"EPS_GEN":{"effective":2.4},"SUN_ILLUM":{"effective":128000}}}}},
+    {"runMs":2000,"expect":{"housekeeping":{"sun":2,"channels":{"EPS_GEN":{"effective":2.4},"SUN_ILLUM":{"effective":128000}}}}}
+  ]},
+  {"name":"loss-of-signal-records-and-plays-back","source":"PROTOCOL.md, Schedule: behavior without contact", "steps": [
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":10,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[{"tS":96,"kind":"LOS"},{"tS":200,"kind":"CAPTURE"},{"tS":396,"kind":"AOS"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":9500,"expect":{"count":{"housekeeping":10,"housekeepingPlayback":0}}},
+    {"runMs":30000,"expect":{"count":{"housekeeping":0,"housekeepingPlayback":0,"attitude":0,"gps":0}}},
+    {"command":{"id":2,"op":1,"args":""},"expect":{"replies":[[2,3,4,""]]}},
+    {"runMs":1000,"expect":{"count":{"housekeeping":1,"housekeepingPlayback":30},"housekeeping":{"contact":1,"recorderDepth":0,"imageCount":1,"lastImageId":1,"captureState":2},"playbackFirst":true}},
+    {"command":{"id":3,"op":1,"args":""},"expect":{"replies":[[3,1,0,""],[3,2,0,""]]}}
+  ]},
+  {"name":"scheduled-capture-in-safe","source":"PROTOCOL.md, Readings: a scheduled CAPTURE needs NOMINAL", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[{"tS":1,"kind":"CAPTURE"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":2100,"expect":{"replies":[],"housekeeping":{"captureState":3,"imageCount":0}}}
+  ]},
+  {"name":"recorder-keeps-600","source":"PROTOCOL.md, Schedule: 600 frames each, oldest dropped", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":false,"sun":2},"events":[{"tS":700,"kind":"AOS"}],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":699900,"expect":{"count":{"housekeeping":0}}},
+    {"runMs":300,"expect":{"count":{"housekeepingPlayback":600},"playbackFirst":true}}
+  ]},
+  {"name":"expired-schedule","source":"PROTOCOL.md, Schedule: validForS", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":100,"validForS":300,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":2100,"expect":{"housekeeping":{"contact":1,"sun":2,"missionElapsedS":210}}},
+    {"runMs":2000,"expect":{"housekeeping":{"contact":2,"sun":3,"missionElapsedS":300,"channels":{"BATT_SOC":{"simulated":81.53256704980843},"EPS_GEN":{"effective":0},"SUN_ILLUM":{"effective":0}}}}},
+    {"command":{"id":1,"op":2,"args":"01"},"expect":{"replies":[[1,3,8,""]]}},
+    {"command":{"id":2,"op":3,"args":""},"expect":{"replies":[[2,3,8,""]]}},
+    {"command":{"id":3,"op":4,"args":""},"expect":{"replies":[[3,3,8,""]]}},
+    {"command":{"id":4,"op":5,"args":"0001"},"expect":{"replies":[[4,3,8,""]]}},
+    {"command":{"id":5,"op":6,"args":"0441100000000a"},"expect":{"replies":[[5,1,0,""],[5,2,0,""]]}},
+    {"runMs":5000,"expect":{"housekeeping":{"channels":{"BATT_SOC":{"simulated":81.53256704980843}}}}}
+  ]},
+  {"name":"ping-after-expiry","source":"own code. The protocol says both that PING is always allowed and that operator commands are rejected with reason 8 then.", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":100,"validForS":100,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"runMs":2100},
+    {"command":{"id":1,"op":1,"args":""},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}}
+  ]},
+  {"name":"new-schedule-starts-over","source":"PROTOCOL.md, Readings: a new schedule resets time, power, contact and sun and keeps overrides", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":10,"validForS":5400,"initial":{"contact":true,"sun":0},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"command":{"id":1,"op":6,"args":"03423000000258"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]]}},
+    {"runMs":5100,"expect":{"housekeeping":{"missionElapsedS":51,"sun":0}}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":50}}},
+    {"runMs":1000,"expect":{"housekeeping":{"missionElapsedS":1,"sun":2,"contact":1,"channels":{"BATT_SOC":{"simulated":50.005108556832695},"BATT_T":{"effective":44,"policy":3}}}}}
+  ]},
+  {"name":"position-track","source":"PROTOCOL.md, Schedule: track", "steps": [
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":10,"validForS":15,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80},"track":{"stepS":10,"samples":[[10,170,500,7.6],[20,-170,510,7.5],[30,-150,520,7.4]]}}},
+    {"runMs":100,"expect":{"gps":{"simLatDeg":11,"simLonDeg":172,"simAltKm":501,"simSpeedKmS":7.59}}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":0.1,"validForS":15,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80},"track":{"stepS":10,"samples":[[10,170,500,7.6],[20,-170,510,7.5],[30,-150,520,7.4]]}}},
+    {"runMs":5000,"expect":{"gps":{"simLatDeg":10.5,"simLonDeg":171,"simAltKm":500.5,"simSpeedKmS":7.595}}},
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"ENGINEERING","tle":["1","2"],"startUtcMs":1797638400000,"rate":3,"validForS":20,"initial":{"contact":true,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80},"track":{"stepS":10,"samples":[[10,170,500,7.6],[20,-170,510,7.5],[30,-150,520,7.4]]}}},
+    {"runMs":5000,"expect":{"gps":{"simLatDeg":25,"simLonDeg":-160,"simAltKm":515,"simSpeedKmS":7.45}}},
+    {"runMs":5000,"expect":{"gps":{"simLatDeg":null,"simLonDeg":null,"simAltKm":null,"simSpeedKmS":null}}}
+  ]}
+ ]
+}
