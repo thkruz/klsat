@@ -8,3 +8,4 @@ local.properties
 .klsat-sim/
 # local notes, never public
 PROJECT_STATE.md
+node_modules/

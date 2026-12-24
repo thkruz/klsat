@@ -30,7 +30,7 @@ Each case starts a new spacecraft with empty storage.
 |---|---|
 | `craft` | A spacecraft profile such as `klsat-2`. Without it: the flight core alone. |
 | `lowBattery` | `safeBelowPct` and `nominalFromPct` |
-| `batteryPolicy` | 0 nominal, 1 low, 2 critical |
+| `batteryPolicy` | Where the reported battery values come from: 0 measured, 1 modeled, 2 measured while recent and otherwise modeled. 1 without it. |
 | `tolerance` | For measurements, which the packets carry as floating-point numbers. 0.001 without it. Whole numbers such as counts, codes, IDs and checksums must be equal. |
 | `steps` | One action each, then what to `expect` from it |
 
