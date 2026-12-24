@@ -57,7 +57,7 @@
     "equipment": {"1": "HEATER", "2": "GYRO", "3": "DOWNLINK_RATE", "4": "CAMERA_COVER"},
     "heaterSetting": {"0": "AUTO", "1": "ON", "2": "OFF", "255": "NOT_FITTED"},
     "gyroSetting": {"0": "MAIN", "1": "SPARE", "255": "NOT_FITTED"},
-    "downlinkRateSetting": {"0": "HIGH", "1": "LOW", "255": "NOT_FITTED"},
+    "downlinkRateSetting": {"0": "HIGH", "1": "LOW", "2": "RELAY", "255": "NOT_FITTED"},
     "cameraCoverSetting": {"0": "OPEN", "1": "CLOSED", "255": "NOT_FITTED"},
     "modeReason": {"0": "START", "1": "COMMAND", "2": "LOW_BATTERY"},
     "reason": {"0": "NONE", "1": "UNKNOWN_OPCODE", "2": "BAD_ARGUMENTS", "3": "WRONG_MODE", "4": "NO_CONTACT", "5": "DUPLICATE", "6": "BUSY", "7": "NOT_FOUND", "8": "ENVIRONMENT_UNKNOWN", "9": "HARDWARE_FAILURE", "10": "LOW_BATTERY"},
@@ -256,7 +256,7 @@
       {"id":"NADIR_ANGLE","off":85,"t":"f32","path":"pointing.nadirAngleDeg","unit":"deg","optional":"pointing","desc":"Angle between the camera side and the center of the Earth as the craft works it out from its sensors. NaN while not known."},
       {"id":"heaterSetting","off":89,"t":"u8","path":"equipment.0","enum":"heaterSetting","optional":"equipment","desc":"What the battery heater was told to do. BATT_HEATER shows whether it is on."},
       {"id":"gyroSetting","off":90,"t":"u8","path":"equipment.1","enum":"gyroSetting","optional":"equipment","desc":"Which gyro the craft uses."},
-      {"id":"downlinkRateSetting","off":91,"t":"u8","path":"equipment.2","enum":"downlinkRateSetting","optional":"equipment","desc":"Bit rate of the transmitter: high or low."},
+      {"id":"downlinkRateSetting","off":91,"t":"u8","path":"equipment.2","enum":"downlinkRateSetting","optional":"equipment","desc":"Bit rate of the transmitter: high, low, or the rate for a relay satellite."},
       {"id":"cameraCoverSetting","off":92,"t":"u8","path":"equipment.3","enum":"cameraCoverSetting","optional":"equipment","desc":"Cover in front of the camera."}
     ]}
   }
