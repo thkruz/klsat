@@ -7,6 +7,7 @@ Flight software core, desktop simulator and wire protocol for KLSAT, a classroom
 | `kotlin/core` | Spacecraft state, command validation, duplicate handling, power, schedules, telemetry and the packet codec. Plain Kotlin, no Android. |
 | `kotlin/craft` | Spacecraft profiles, the orbit, Sun and magnetic field models, and the choice of simulated or phone hardware for each component |
 | `kotlin/sim` | The flight core as a desktop program |
+| `typescript/core` | The same flight core in TypeScript, for a web page or Node: packets, commands, space link, file transfer and power save. The spacecraft model of `kotlin/craft` is not in it yet. |
 | `protocol` | The wire protocol: [PROTOCOL.md](protocol/PROTOCOL.md), the packet dictionary and test fixtures |
 | `conformance` | [Test cases](conformance/README.md) that every port of KLSAT must pass |
 
@@ -27,6 +28,18 @@ Start a KLGS ground server on the same computer with `KLSAT_DEV_TOKEN=dev`, then
 ```
 
 The simulator offers the framed and encrypted space link of [the protocol](protocol/PROTOCOL.md#space-link). Set `KLSAT_LINK=0` to run without it. It starts with public training keys; `KLSAT_LINK_KEYS` names another key file for a first start. Keys and counters are then kept in `.klsat-sim`, and the kept ones are used from there on. Each spacecraft has its own files there. A second simulator for the same spacecraft, or for the same spacecraft ID, stops with a message. A copy of the same spacecraft in another folder repeats its keys and numbers, so use that only for separate tests. An older `kv.properties` is read when a spacecraft has no files yet, and left in place. To start again from new, delete it together with the other files.
+
+## TypeScript port
+
+You need Node 22.18 or later.
+
+```sh
+cd typescript
+npm ci
+npm run build
+```
+
+This checks the types and runs the tests. The port has no program of its own yet. The host page or program gives it the clock, storage, hardware and connection, and calls `tick`. It keeps no global state, so several spacecraft can run side by side.
 
 ## Choose a spacecraft
 
@@ -95,9 +108,9 @@ The orbit model includes the Earth's shape (J2 to J4) but no drag, Moon or Sun g
 
 This repository owns the protocol. The `klgs` repository keeps a copy and tests its TypeScript codec against the same fixtures.
 
-1. Change `PROTOCOL.md`, `dictionary.json` and the Kotlin codec together.
+1. Change `PROTOCOL.md`, `dictionary.json` and both codecs here (`kotlin/core` and `typescript/core`) together.
 2. Update the TypeScript codec in `klgs` and run `npm run fixtures` there.
-3. Copy the new `fixtures.json` here, run `./gradlew build` and commit.
+3. Copy the new `fixtures.json` here, run `./gradlew build` and `npm run build` in `typescript`, and commit.
 4. Run `npm run protocol:sync` in `klgs` and commit.
 
 ## License
