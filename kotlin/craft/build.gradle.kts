@@ -12,6 +12,8 @@ dependencies {
     api(project(":flight:core"))
     testImplementation(kotlin("test"))
 }
+// The profiles are shared with the TypeScript port.
+tasks.processResources { from("../../profiles") { into("space/klsat/craft/profiles") } }
 tasks.test {
     useJUnitPlatform()
     // The tests read the shared cases, so a changed case has to run them again.
