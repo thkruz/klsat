@@ -1,0 +1,13 @@
+{
+  "name": "@klsat/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": { ".": "./src/index.ts" },
+  "sideEffects": false,
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "^2.0.0"
+  }
+}

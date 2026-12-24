@@ -1,0 +1,18 @@
+{
+  "name": "klsat-typescript",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "workspaces": ["core"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "check": "tsc -p . && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "build": "npm run check && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
