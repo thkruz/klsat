@@ -147,6 +147,7 @@ class PowerSaveController(
             if (cmd != null && nowMono - cmd < cfg.commandGraceS * 1000) return
             if (sleepReason == "los") sleepReason = "released"
         } else if (nowMono < retryUntil) return
+        if (core.uplinkHeld()) return
         val toAos = core.msToNextAos(nowMono)
         if (toAos != null && toAos < cfg.stayAwakeS * 1000) return
         val delay = wakeDelayMs(toAos, nowMono) ?: return
@@ -172,7 +173,7 @@ class PowerSaveController(
         core.recordEngineeringSample(nowMono)
         trackPass()
         val releasedContact = core.contact == 1 && core.passId == releasedPass
-        val canSleep = core.sleepAllowed() && (core.contact == 0 || releasedContact)
+        val canSleep = core.sleepAllowed() && !core.uplinkHeld() && (core.contact == 0 || releasedContact)
         val retryDue = retryAt?.let { nowMono >= it } == true
         val toAos = core.msToNextAos(nowMono)
         val delay = if (canSleep && !retryDue) wakeDelayMs(toAos, nowMono) else null

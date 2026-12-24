@@ -23,6 +23,9 @@ it.each(cases.map((c) => [c.name, c] as const))('uplink: %s', (_, c) => {
       const packet = r.packet(s.frame.op, hex(s.frame.args), s.frame.id);
       last = s.frame.forged ? encodeCltu(ground.frame(packet, 1, { key: testKey(9) })) : ground.ad(packet);
       send(last);
+    } else if (s.expedited) {
+      last = ground.expedited(r.packet(s.expedited.op, hex(s.expedited.args), s.expedited.id));
+      send(last);
     } else if (s.procedure) send(ground.security(hex(s.procedure)));
     else if (s.unlock) send(ground.unlock());
     else if (s.replay) send(last);

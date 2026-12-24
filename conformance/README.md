@@ -70,8 +70,9 @@ gives a craft without it. Clock and ticks are as in the flight cases, and every 
 | `command` | A plain command packet, as in the flight cases |
 | `frame` | A command in a Type-AD frame; with `forged`, under a wrong key |
 | `procedure` | A link security PDU in hex, in a frame |
+| `expedited` | A command in a Type-BD frame on VC 1 |
 | `unlock` | The COP-1 control command Unlock |
-| `replay` | The last `frame` again, octet for octet |
+| `replay` | The last `frame` or `expedited` again, octet for octet |
 
 `expect` holds `replies` as above, `procedureReplies` (the PDUs in hex) and `downlink`: whether any frame came down.
 

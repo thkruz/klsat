@@ -39,6 +39,11 @@ class UplinkConformanceTest {
                     last = if (m["forged"] == true) CltuEncoder.encode(r.ground.frame(packet(m), 1, key = testKey(9))) else r.ground.ad(packet(m))
                     send(last)
                 }
+                "expedited" -> {
+                    val m = s[action] as Map<*, *>
+                    last = r.ground.expedited(packet(m))
+                    send(last)
+                }
                 "procedure" -> send(r.ground.security(hex(s[action] as String)))
                 "unlock" -> send(r.ground.unlock())
                 "replay" -> send(last)

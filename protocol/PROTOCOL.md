@@ -622,7 +622,8 @@ only during its contact list. The contact list stays the plan of its transmitter
   expired the rule of reason 8 stays, and the answer is sent.
 - The `contact` flag, passes, the contact handshake and scheduled events follow the contact list as before.
 - A repeated Type-AD frame that FARM-1 discards does not turn the transmitter on, so a ground that missed the answers
-  sends a new command.
+  sends a new command. If a new command also gets no answer, the ground sends a Type-BD command on VC 1; it turns the
+  transmitter on and the CLCW then shows the state of FARM-1.
 
 An older ground may go on refusing to send out of contact. An older craft does not announce `listensAlways` and rejects
 with reason 4. Plain packets, from a craft without the space link or on a connection not using it, are unchanged.

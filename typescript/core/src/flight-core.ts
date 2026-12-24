@@ -677,11 +677,13 @@ export class FlightCore {
   // ---------------- power save support (decisions are in PowerSaveController) ----------------
 
   /**
-   * True when the craft may sleep apart from the contact: power save mode and a schedule in MISSION link mode that has
-   * not expired. In ENGINEERING link mode or without a schedule there is no contact to wait for. Not while an
-   * authenticated frame holds the transmitter on.
+   * True when the craft may sleep apart from the contact and the uplink window: power save mode and a schedule in
+   * MISSION link mode that has not expired. In ENGINEERING link mode or without a schedule there is no contact to wait for.
    */
-  get sleepAllowed(): boolean { return this.mode === Mode.POWER_SAVE && this.schedule !== null && this.linkMode === 'MISSION' && !this.expired && this.uplinkUntil === null; }
+  get sleepAllowed(): boolean { return this.mode === Mode.POWER_SAVE && this.schedule !== null && this.linkMode === 'MISSION' && !this.expired; }
+
+  /** An authenticated frame holds the transmitter on: the craft does not sleep until the window ends. */
+  get uplinkHeld(): boolean { return this.uplinkUntil !== null; }
 
   /** Milliseconds (real time) from [now] to the next AOS event not yet applied, 0 if due, null if none. */
   msToNextAos(now: number): number | null {

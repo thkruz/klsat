@@ -28,6 +28,13 @@
     {"runMs":3000,"expect":{"downlink":false}},
     {"replay":true,"expect":{"replies":[],"downlink":false}}
   ]},
+  {"name":"a repeated Type-BD frame after the window is refused by link security","source":"protocol: Authenticated frames out of contact","steps":[
+    {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5400,"initial":{"contact":false,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
+    {"expedited":{"id":1,"op":2,"args":"00"},"expect":{"replies":[[1,1,0,""],[1,2,0,""]],"downlink":true}},
+    {"runMs":60000},
+    {"runMs":3000,"expect":{"downlink":false}},
+    {"replay":true,"expect":{"replies":[],"downlink":false}}
+  ]},
   {"name":"after the schedule expired the refusal is answered","source":"protocol: Authenticated frames out of contact","steps":[
     {"schedule":{"type":"schedule","missionId":"m-1","linkMode":"MISSION","tle":["1","2"],"startUtcMs":1797638400000,"rate":1,"validForS":5,"initial":{"contact":false,"sun":2},"events":[],"power":{"capacityWh":8.7,"loadW":{"SAFE":0.8,"NOMINAL":1.6},"generationSunlitW":2.4,"initialSocPct":80}}},
     {"runMs":10000,"expect":{"downlink":false}},

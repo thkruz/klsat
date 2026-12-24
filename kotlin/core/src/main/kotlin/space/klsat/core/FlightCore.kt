@@ -541,14 +541,16 @@ class FlightCore(
      * True when the craft may sleep now: power save mode, a loaded schedule in MISSION link mode that has not
      * expired, and out of contact. In ENGINEERING link mode or without a schedule there is no contact to wait for.
      */
-    fun canSleep(): Boolean = synchronized(this) { sleepAllowed() && contact == 0 }
+    fun canSleep(): Boolean = synchronized(this) { sleepAllowed() && !uplinkHeld() && contact == 0 }
 
     /**
-     * [canSleep] without the contact condition: a released or unanswered contact may be slept through. Not while an
-     * authenticated frame holds the transmitter on.
+     * [canSleep] without the contact and uplink conditions: the contact handshake goes on.
      */
     @Synchronized fun sleepAllowed(): Boolean =
-        mode == MODE_POWER_SAVE && schedule != null && linkMode == LinkMode.MISSION && !expired && uplinkUntil == null
+        mode == MODE_POWER_SAVE && schedule != null && linkMode == LinkMode.MISSION && !expired
+
+    /** An authenticated frame holds the transmitter on: the craft does not sleep until the window ends. */
+    @Synchronized fun uplinkHeld(): Boolean = uplinkUntil != null
 
     /** Milliseconds (real time) from [nowMonoMs] to the next AOS event not yet applied, 0 if due, null if none. */
     @Synchronized fun msToNextAos(nowMonoMs: Long): Long? {
